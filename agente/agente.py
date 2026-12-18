@@ -19,6 +19,8 @@ API local (solo 127.0.0.1):
   POST /api/importar           (multipart/form-data)
   PATCH /api/sesiones/{id}
   DELETE /api/sesiones/{id}?confirmar=true
+  GET  /api/dispositivos              -> listas de micrófonos y salidas
+  POST /api/dispositivos/probar       -> prueba un dispositivo, devuelve nivel RMS
   GET  /estado
   POST /iniciar   {"minutos_atras": 0}
   POST /detener
@@ -520,6 +522,9 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
                               ["microfono", "parlantes", "quitar_eco", "grabar_microfono", "grabar_sistema"]},
                 })
 
+            if path == "/api/dispositivos":
+                return self._json(200, captura.obtener_lista_dispositivos())
+
             if path == "/api/sesiones":
                 out = []
                 for sid in os.listdir(base):
@@ -611,6 +616,14 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
                         json.dump(existente, fh, ensure_ascii=False, indent=2)
                     os.replace(tmp, local_path)
                     return self._json(200, {"ok": True})
+
+                if path == "/api/dispositivos/probar":
+                    b = self._body()
+                    tipo = str(b.get("tipo", "microfono"))
+                    nombre = str(b.get("nombre", ""))
+                    segs = max(1, min(5, int(b.get("segundos", 3))))
+                    resultado = captura.probar_dispositivo(tipo, nombre, segs)
+                    return self._json(200, resultado)
 
                 if path == "/api/importar":
                     return self._importar()

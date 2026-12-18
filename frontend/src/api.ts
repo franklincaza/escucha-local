@@ -36,6 +36,21 @@ export interface ConfigData {
   audio: { microfono: string; parlantes: string; quitar_eco: boolean; grabar_microfono: boolean; grabar_sistema: boolean };
 }
 
+export interface ListaDispositivos {
+  micros: string[];
+  salidas: string[];
+  default_mic: string;
+  default_salida: string;
+  error?: string;
+}
+
+export interface ResultadoPrueba {
+  ok: boolean;
+  nivel: number;
+  rms?: number;
+  mensaje: string;
+}
+
 export interface EstadoAgente {
   grabando: boolean;
   modo: "reunion" | "clase";
@@ -95,6 +110,10 @@ export const api = {
   guardarConfig: (cambios: Record<string, Record<string, unknown>>) =>
     fetch("/api/config", jsonPost(cambios)).then(json<{ ok: boolean }>),
   salud: () => fetch("/api/salud").then(json<{ ok: boolean; cola: number }>),
+  dispositivos: () => fetch("/api/dispositivos").then(json<ListaDispositivos>),
+  probarDispositivo: (tipo: "microfono" | "salida", nombre: string, segundos = 3) =>
+    fetch("/api/dispositivos/probar", jsonPost({ tipo, nombre, segundos }))
+      .then(json<ResultadoPrueba>),
 };
 
 // ---------------- agente (Windows) ----------------
