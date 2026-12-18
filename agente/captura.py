@@ -170,21 +170,43 @@ def _pa_microfono(nombre: str):
 
 def _pa_loopback(nombre: str):
     _, loops, salidas, _, def_out = _pa_dispositivos()
+
+    if not loops:
+        raise RuntimeError(
+            "No hay dispositivos de loopback WASAPI. "
+            "Verifica que el driver de audio soporte WASAPI loopback (pyaudiowpatch)."
+        )
+
     objetivo = None
     if nombre:
         objetivo = next((d for d in salidas if nombre.lower() in d["name"].lower()), None)
         if not objetivo:
-            registrar(f"[aviso] No encontré parlantes con '{nombre}', uso los predeterminados.")
+            registrar(f"[aviso] No encontré parlantes con '{nombre}', pruebo con el predeterminado.")
     objetivo = objetivo or def_out
-    if objetivo is None:
-        raise RuntimeError("Windows no tiene salida de audio predeterminada.")
-    for d in loops:
-        if d["name"].startswith(objetivo["name"]):
-            return _GrabadorPA(d)
-    for d in loops:
-        if objetivo["name"][:25] in d["name"]:
-            return _GrabadorPA(d)
-    raise RuntimeError(f"No encontré el loopback de '{objetivo['name']}'.")
+
+    if objetivo:
+        nombre_obj = objetivo["name"]
+        # intento 1: el loopback empieza con el nombre de la salida
+        for d in loops:
+            if d["name"].startswith(nombre_obj):
+                return _GrabadorPA(d)
+        # intento 2: los primeros 25 chars del nombre de salida están en el loopback
+        for d in loops:
+            if nombre_obj[:25] in d["name"]:
+                return _GrabadorPA(d)
+        # intento 3: alguna palabra significativa (>4 chars) del nombre salida en el loopback
+        palabras = [p for p in nombre_obj.split() if len(p) > 4]
+        for d in loops:
+            if any(p.lower() in d["name"].lower() for p in palabras):
+                return _GrabadorPA(d)
+        registrar(
+            f"[aviso] No pude emparejar '{nombre_obj}' con un loopback. "
+            f"Loopbacks disponibles: {[d['name'] for d in loops]}"
+        )
+
+    # fallback: usar el primer loopback disponible
+    registrar(f"[aviso] Usando loopback: {loops[0]['name']}")
+    return _GrabadorPA(loops[0])
 
 
 def _buscar(lista, texto):
@@ -232,6 +254,38 @@ def listar_salidas() -> list[str]:
     return [n for n in nombres if "steam" not in n.lower()]
 
 
+def listar_loopbacks() -> list[str]:
+    """Nombres de los dispositivos de loopback WASAPI disponibles en este equipo."""
+    if _usar_pyaudio():
+        _, loops, _, _, _ = _pa_dispositivos()
+        return [d["name"] for d in loops]
+    import soundcard as sc
+    normales = {m.name for m in sc.all_microphones(include_loopback=False)}
+    return [m.name for m in sc.all_microphones(include_loopback=True) if m.name not in normales]
+
+
+def obtener_loopback_directo(nombre_loopback: str):
+    """Abre un loopback por su nombre exacto (como lo devuelve listar_loopbacks).
+    Evita el mapeo output→loopback y es más fiable en equipos desconocidos.
+    """
+    if _usar_pyaudio():
+        _, loops, _, _, _ = _pa_dispositivos()
+        # match exacto
+        for d in loops:
+            if d["name"] == nombre_loopback:
+                return _GrabadorPA(d)
+        # match parcial como fallback
+        for d in loops:
+            if nombre_loopback.lower() in d["name"].lower():
+                return _GrabadorPA(d)
+        if loops:
+            registrar(f"[aviso] No encontré loopback '{nombre_loopback}', uso el primero disponible.")
+            return _GrabadorPA(loops[0])
+        raise RuntimeError("No hay dispositivos de loopback disponibles en este equipo.")
+    import soundcard as sc
+    return sc.get_microphone(id=nombre_loopback, include_loopback=True)
+
+
 def mezclar_wavs(rutas: list[str], salida: str):
     """Suma varias pistas mono 16 kHz alineadas desde el inicio."""
     pistas = []
@@ -250,25 +304,28 @@ def mezclar_wavs(rutas: list[str], salida: str):
 
 
 def obtener_lista_dispositivos() -> dict:
-    """Devuelve listas de micrófonos y salidas como diccionario (para la API)."""
+    """Devuelve listas de micrófonos, salidas y loopbacks como diccionario (para la API)."""
     try:
         if _usar_pyaudio():
-            mics, _, salidas, def_in, def_out = _pa_dispositivos()
+            mics, loops, salidas, def_in, def_out = _pa_dispositivos()
             return {
                 "micros": [d["name"] for d in mics],
                 "salidas": [d["name"] for d in salidas],
+                "loopbacks": [d["name"] for d in loops],
                 "default_mic": def_in["name"] if def_in else "",
                 "default_salida": def_out["name"] if def_out else "",
             }
         import soundcard as sc
+        normales = {m.name for m in sc.all_microphones(include_loopback=False)}
         return {
             "micros": [m.name for m in sc.all_microphones(include_loopback=False)],
             "salidas": [s.name for s in sc.all_speakers()],
+            "loopbacks": [m.name for m in sc.all_microphones(include_loopback=True) if m.name not in normales],
             "default_mic": sc.default_microphone().name,
             "default_salida": sc.default_speaker().name,
         }
     except Exception as e:  # noqa: BLE001
-        return {"micros": [], "salidas": [], "default_mic": "", "default_salida": "", "error": str(e)}
+        return {"micros": [], "salidas": [], "loopbacks": [], "default_mic": "", "default_salida": "", "error": str(e)}
 
 
 def probar_dispositivo(tipo: str, nombre: str, segundos: int = 3) -> dict:

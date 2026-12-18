@@ -281,7 +281,14 @@ function SelectorDispositivo({
     }
   };
 
-  const opciones = lista ? (tipo === "microfono" ? lista.micros : lista.salidas) : [];
+  // Para salida mostramos los loopbacks (lo que realmente graba el sistema) + salidas como referencia
+  const opciones = lista
+    ? tipo === "microfono"
+      ? lista.micros
+      : lista.loopbacks?.length
+        ? lista.loopbacks
+        : lista.salidas
+    : [];
   const defecto = lista ? (tipo === "microfono" ? lista.default_mic : lista.default_salida) : "";
 
   return (
@@ -383,7 +390,7 @@ function Audio({ inicial, guardando, exito, onGuardar }: {
 
       <SelectorDispositivo
         tipo="salida"
-        titulo="Parlantes / salida del sistema"
+        titulo="Audio del sistema (loopback — lo que suena en el PC)"
         valor={v.parlantes}
         onChange={val => s("parlantes", val)}
       />
