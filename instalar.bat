@@ -23,6 +23,8 @@ if errorlevel 1 goto error
 .venv\Scripts\python -m pip install --no-cache-dir -r agente\requirements.txt
 if errorlevel 1 goto error
 copy /y agente\requirements.txt .venv\.instalado >nul
+rem Activar hooks de Git Flow (funciona con cualquier cliente: VS Code, GitHub Desktop, CLI)
+where git >nul 2>&1 && git config core.hooksPath .githooks >nul 2>&1
 echo.
 echo Instalacion completa.
 exit /b 0
