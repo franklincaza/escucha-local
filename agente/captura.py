@@ -249,6 +249,71 @@ def mezclar_wavs(rutas: list[str], salida: str):
         w.writeframes(np.clip(total, -32768, 32767).astype(np.int16).tobytes())
 
 
+def obtener_lista_dispositivos() -> dict:
+    """Devuelve listas de micrófonos y salidas como diccionario (para la API)."""
+    try:
+        if _usar_pyaudio():
+            mics, _, salidas, def_in, def_out = _pa_dispositivos()
+            return {
+                "micros": [d["name"] for d in mics],
+                "salidas": [d["name"] for d in salidas],
+                "default_mic": def_in["name"] if def_in else "",
+                "default_salida": def_out["name"] if def_out else "",
+            }
+        import soundcard as sc
+        return {
+            "micros": [m.name for m in sc.all_microphones(include_loopback=False)],
+            "salidas": [s.name for s in sc.all_speakers()],
+            "default_mic": sc.default_microphone().name,
+            "default_salida": sc.default_speaker().name,
+        }
+    except Exception as e:  # noqa: BLE001
+        return {"micros": [], "salidas": [], "default_mic": "", "default_salida": "", "error": str(e)}
+
+
+def probar_dispositivo(tipo: str, nombre: str, segundos: int = 3) -> dict:
+    """Graba brevemente y devuelve el nivel RMS detectado.
+    tipo: "microfono" | "salida"
+    """
+    if tipo == "microfono":
+        fabrica = lambda: obtener_microfono(nombre)  # noqa: E731
+    elif tipo == "salida":
+        fabrica = lambda: obtener_loopback(nombre)  # noqa: E731
+    else:
+        return {"ok": False, "nivel": 0.0, "mensaje": "Tipo inválido. Usa 'microfono' o 'salida'."}
+
+    fuente = FuenteAudio(f"prueba_{tipo}", fabrica, 1)
+    fuente.start()
+    if not fuente.listo.wait(6.0):
+        fuente.parar()
+        return {"ok": False, "nivel": 0.0, "mensaje": "El dispositivo tardó demasiado en responder."}
+    if fuente.error:
+        fuente.parar()
+        return {"ok": False, "nivel": 0.0, "mensaje": str(fuente.error)}
+
+    time.sleep(max(1, int(segundos)))
+    fuente.parar()
+
+    with fuente.lock:
+        if not fuente.buffer:
+            return {"ok": True, "nivel": 0.0, "mensaje": "No se capturó audio. ¿Está silenciado el dispositivo?"}
+        datos = np.concatenate([pcm for _, pcm in fuente.buffer]).astype(np.float32) / 32767.0
+
+    rms = float(np.sqrt(np.mean(datos ** 2)))
+    nivel = min(1.0, rms * 8)
+
+    if rms < 0.001:
+        mensaje = "Silencio total — ¿está silenciado o desconectado?"
+    elif rms < 0.01:
+        mensaje = "Señal muy baja. Habla más fuerte o sube el volumen."
+    elif rms < 0.05:
+        mensaje = "Señal detectada (nivel bajo)."
+    else:
+        mensaje = "Señal buena — el dispositivo funciona correctamente."
+
+    return {"ok": True, "nivel": nivel, "rms": round(rms, 5), "mensaje": mensaje}
+
+
 def listar_dispositivos():
     if _usar_pyaudio():
         mics, _, salidas, def_in, def_out = _pa_dispositivos()

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type ConfigData } from "../api";
+import { api, type ConfigData, type ListaDispositivos, type ResultadoPrueba } from "../api";
 
 const PRESETS_IA = [
   { nombre: "Ollama (local)", proveedor: "openai_compatible", base_url: "http://localhost:11434/v1", api_key_env: "", modelo: "" },
@@ -228,6 +228,131 @@ function General({ inicial, guardando, exito, onGuardar }: {
   );
 }
 
+function NivelAudio({ resultado }: { resultado: ResultadoPrueba | null; cargando: boolean }) {
+  if (!resultado) return null;
+  const pct = Math.round(resultado.nivel * 100);
+  const color = resultado.nivel > 0.3 ? "var(--ok)" : resultado.nivel > 0.05 ? "var(--aviso)" : "var(--acento)";
+  return (
+    <div className="cfg-nivel">
+      <div className="cfg-nivel-barra">
+        <div style={{ width: `${pct}%`, background: color }} />
+      </div>
+      <span className="cfg-nivel-txt" style={{ color: resultado.ok && resultado.nivel > 0.3 ? "var(--ok)" : resultado.nivel > 0.05 ? "var(--aviso)" : "var(--acento)" }}>
+        {resultado.mensaje}
+      </span>
+    </div>
+  );
+}
+
+function SelectorDispositivo({
+  tipo, titulo, valor, onChange,
+}: {
+  tipo: "microfono" | "salida";
+  titulo: string;
+  valor: string;
+  onChange: (v: string) => void;
+}) {
+  const [lista, setLista] = useState<ListaDispositivos | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const [probando, setProbando] = useState(false);
+  const [resultado, setResultado] = useState<ResultadoPrueba | null>(null);
+
+  const detectar = async () => {
+    setCargando(true);
+    setResultado(null);
+    try {
+      const d = await api.dispositivos();
+      setLista(d);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const probar = async () => {
+    setProbando(true);
+    setResultado(null);
+    try {
+      const r = await api.probarDispositivo(tipo, valor, 3);
+      setResultado(r);
+    } catch (ex) {
+      setResultado({ ok: false, nivel: 0, mensaje: (ex as Error).message });
+    } finally {
+      setProbando(false);
+    }
+  };
+
+  const opciones = lista ? (tipo === "microfono" ? lista.micros : lista.salidas) : [];
+  const defecto = lista ? (tipo === "microfono" ? lista.default_mic : lista.default_salida) : "";
+
+  return (
+    <div className="cfg-campo">
+      <div className="cfg-disp-header">
+        <span>{titulo}</span>
+        <button className="btn" style={{ fontSize: 12, padding: "3px 10px" }} disabled={cargando} onClick={detectar}>
+          {cargando ? "Detectando…" : "Detectar dispositivos"}
+        </button>
+      </div>
+
+      <input
+        value={valor}
+        onChange={e => onChange(e.target.value)}
+        placeholder={tipo === "microfono" ? "(vacío = predeterminado de Windows)" : "todos"}
+      />
+
+      {lista && lista.error && (
+        <small style={{ color: "var(--acento)" }}>Error al leer dispositivos: {lista.error}</small>
+      )}
+
+      {opciones.length > 0 && (
+        <div className="cfg-disp-lista">
+          {opciones.map(nombre => (
+            <button
+              key={nombre}
+              className={`cfg-disp-item${valor && nombre.toLowerCase().includes(valor.toLowerCase()) ? " activo" : ""}${nombre === defecto ? " defecto" : ""}`}
+              onClick={() => { onChange(nombre.slice(0, 40)); setResultado(null); }}
+              title={nombre}
+            >
+              <span className="cfg-disp-nombre">{nombre}</span>
+              {nombre === defecto && <span className="cfg-disp-tag">predeterminado</span>}
+            </button>
+          ))}
+          {tipo === "salida" && (
+            <button
+              className={`cfg-disp-item${valor === "todos" ? " activo" : ""}`}
+              onClick={() => { onChange("todos"); setResultado(null); }}
+            >
+              <span className="cfg-disp-nombre">todos (mezcla todas las salidas)</span>
+              <span className="cfg-disp-tag">recomendado</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="cfg-disp-acciones">
+        <button className="btn" disabled={probando} onClick={probar}>
+          {probando
+            ? <><span className="girando" style={{ display: "inline-block", marginRight: 6 }} />Grabando 3 s…</>
+            : "Probar (3 s)"}
+        </button>
+        {tipo === "microfono" && (
+          <small>Habla mientras se graba para ver el nivel.</small>
+        )}
+        {tipo === "salida" && (
+          <small>Reproduce algo en el PC mientras se graba.</small>
+        )}
+      </div>
+
+      {probando && (
+        <div className="cfg-nivel">
+          <div className="cfg-nivel-barra"><div style={{ width: "100%", background: "var(--acento-2)", animation: "carga 3s linear" }} /></div>
+          <span className="cfg-nivel-txt">Grabando…</span>
+        </div>
+      )}
+      <NivelAudio resultado={resultado} cargando={probando} />
+    </div>
+  );
+}
+
 function Audio({ inicial, guardando, exito, onGuardar }: {
   inicial: ConfigData["audio"]; guardando: boolean; exito: boolean;
   onGuardar: (v: Record<string, unknown>) => void;
@@ -238,26 +363,30 @@ function Audio({ inicial, guardando, exito, onGuardar }: {
   return (
     <div className="cfg-sec">
       <h2>Audio</h2>
-      <p className="cfg-desc">Fuentes de captura. Toma efecto al reiniciar el agente.</p>
+      <p className="cfg-desc">
+        Fuentes de captura. Usa <strong>Detectar dispositivos</strong> para ver los disponibles en tu equipo y
+        <strong> Probar</strong> para verificar que captura correctamente. Los cambios toman efecto al reiniciar el agente.
+      </p>
 
-      <div className="cfg-checks">
+      <div className="cfg-checks" style={{ marginBottom: 16 }}>
         <label><input type="checkbox" checked={!!v.grabar_microfono} onChange={e => s("grabar_microfono", e.target.checked)} /> Grabar micrófono (tu voz)</label>
-        <label><input type="checkbox" checked={!!v.grabar_sistema} onChange={e => s("grabar_sistema", e.target.checked)} /> Grabar audio del sistema (reuniones, videos)</label>
-        <label><input type="checkbox" checked={!!v.quitar_eco} onChange={e => s("quitar_eco", e.target.checked)} /> Quitar eco (si no usas auriculares)</label>
+        <label><input type="checkbox" checked={!!v.grabar_sistema} onChange={e => s("grabar_sistema", e.target.checked)} /> Grabar audio del sistema (reuniones, videos, música)</label>
+        <label><input type="checkbox" checked={!!v.quitar_eco} onChange={e => s("quitar_eco", e.target.checked)} /> Quitar eco (activa si no usas auriculares)</label>
       </div>
 
-      <div className="cfg-fila" style={{ marginTop: 14 }}>
-        <label className="cfg-campo">
-          Micrófono
-          <input value={v.microfono} onChange={e => s("microfono", e.target.value)} placeholder="(vacío = predeterminado de Windows)" />
-          <small>Parte del nombre, ej: <code>WEBCAM</code> o <code>E09</code></small>
-        </label>
-        <label className="cfg-campo">
-          Parlantes / salida
-          <input value={v.parlantes} onChange={e => s("parlantes", e.target.value)} placeholder="todos" />
-          <small><code>todos</code> = mezcla todas las salidas (recomendado)</small>
-        </label>
-      </div>
+      <SelectorDispositivo
+        tipo="microfono"
+        titulo="Micrófono (entrada)"
+        valor={v.microfono}
+        onChange={val => s("microfono", val)}
+      />
+
+      <SelectorDispositivo
+        tipo="salida"
+        titulo="Parlantes / salida del sistema"
+        valor={v.parlantes}
+        onChange={val => s("parlantes", val)}
+      />
 
       <Btn g={guardando} ok={exito} onClick={() => onGuardar(v)} />
     </div>
