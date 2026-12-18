@@ -6,6 +6,41 @@ powershell -NoLogo -NoProfile -Command "& { $b = '  ' + ('=' * 56); Write-Host '
 
 cd /d "%~dp0"
 
+rem --- Auto-actualizacion desde GitHub ---
+where git >nul 2>&1
+if errorlevel 1 goto :post_update
+git fetch origin main --quiet >nul 2>&1
+if errorlevel 1 goto :post_update
+set _CAMBIOS=0
+for /f %%n in ('git rev-list HEAD..origin/main --count 2^>nul') do set _CAMBIOS=%%n
+if "%_CAMBIOS%"=="0" goto :post_update
+powershell -NoLogo -NoProfile -Command "Write-Host '  [->] %_CAMBIOS% cambio(s) nuevo(s). Actualizando desde GitHub...' -ForegroundColor Cyan"
+for /f %%h in ('git rev-parse HEAD 2^>nul') do set _PREV=%%h
+git pull origin main --quiet >nul 2>&1
+if errorlevel 1 (
+    powershell -NoLogo -NoProfile -Command "Write-Host '  [AVISO] No se pudo actualizar. Continuando con version local.' -ForegroundColor Yellow"
+    goto :post_update
+)
+set _REQ=
+for /f %%f in ('git diff --name-only %_PREV% HEAD -- agente\requirements.txt 2^>nul') do set _REQ=1
+if defined _REQ (
+    powershell -NoLogo -NoProfile -Command "Write-Host '  [->] Dependencias cambiadas, reinstalando...' -ForegroundColor Cyan"
+    call "%~dp0instalar.bat"
+)
+set _FE=
+for /f %%f in ('git diff --name-only %_PREV% HEAD -- frontend\src frontend\package.json 2^>nul') do set _FE=1
+if defined _FE (
+    if exist "%~dp0frontend\node_modules" (
+        powershell -NoLogo -NoProfile -Command "Write-Host '  [->] Frontend cambiado, reconstruyendo...' -ForegroundColor Cyan"
+        pushd "%~dp0frontend"
+        call npm run build --loglevel=error >nul 2>&1
+        popd
+    )
+)
+powershell -NoLogo -NoProfile -Command "Write-Host '  [OK] App actualizada.' -ForegroundColor Green"
+echo.
+:post_update
+
 echo.
 echo  [1/4] Verificando dependencias del agente...
 call instalar.bat

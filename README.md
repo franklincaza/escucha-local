@@ -28,28 +28,13 @@
 
 ## Capturas de pantalla
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│  Escucha Local          Sesiones  |  Configuración                  │
-├────────────────┬────────────────────────────────────────────────────┤
-│                │                                                     │
-│  [●] Grab.     │  Reunión diaria — 18/12/2026                       │
-│  ─────────     │  Reunión · 09:15 · 42:17 · 3 voces                 │
-│                │                                                     │
-│  ■ 2026-12-18  │  [Notas] [Transcripción(87)] [Hablantes] [Preguntar]│
-│    Reunión     │                                                     │
-│    42 min      │  ## Tareas para mí                                  │
-│                │  - [ ] Enviar propuesta a cliente antes del viernes  │
-│  ■ 2026-12-17  │        (pidió el jefe, [04:32])                     │
-│    Clase       │  - [ ] Revisar presupuesto Q1 con contabilidad      │
-│    1h 20min    │        ([18:07])                                    │
-│                │                                                     │
-│  ■ 2026-12-16  │  ## Decisiones tomadas                              │
-│    Reunión     │  - Se aprueba el nuevo proveedor de logística       │
-│    28 min      │  - Reunión de seguimiento: próximo martes 10 am     │
-│                │                                                     │
-└────────────────┴────────────────────────────────────────────────────┘
-```
+**Pantalla principal — grabando en segundo plano, lista de sesiones y controles:**
+
+![Sesiones](docs/screenshots/sesiones.jpg)
+
+**Pantalla de Configuración — IA, Whisper, audio y más sin editar archivos:**
+
+![Configuración](docs/screenshots/configuracion.jpg)
 
 ---
 
