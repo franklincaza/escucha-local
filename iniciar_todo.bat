@@ -73,21 +73,33 @@ if not exist "%~dp0frontend\dist\index.html" (
 echo.
 
 echo  [3/4] Verificando backend Docker (Whisper, diarizacion)...
-wsl docker version >nul 2>&1
-if not errorlevel 1 (
-    if not exist "%~dp0.env" (if exist "%~dp0.env.example" copy "%~dp0.env.example" "%~dp0.env" >nul)
-    if not exist "%~dp0grabaciones" mkdir "%~dp0grabaciones"
-    if not exist "%~dp0modelos" mkdir "%~dp0modelos"
-    echo         Levantando contenedores en WSL...
-    wsl bash "%~dp0docker_up.sh"
-    if errorlevel 1 (
-        powershell -NoLogo -NoProfile -Command "Write-Host '  [AVISO] Docker no arranco. Procesamiento local activo.' -ForegroundColor Yellow"
-    ) else (
-        powershell -NoLogo -NoProfile -Command "Write-Host '  [OK] Backend Docker activo.' -ForegroundColor Green"
+set _DOCKER_OK=0
+rem Docker nativo (Docker Desktop para Windows)
+docker version >nul 2>&1
+if not errorlevel 1 set _DOCKER_OK=1
+rem Docker via WSL con timeout de 5 s (no se cuelga si WSL no responde)
+if "%_DOCKER_OK%"=="0" (
+    if exist "%SystemRoot%\System32\wsl.exe" (
+        powershell -NoLogo -NoProfile -Command "try{$j=Start-Job{wsl docker version};$r=$j|Wait-Job -Timeout 5;Remove-Job $j -Force;if($r){'1'}else{'0'}}catch{'0'}" >"%TEMP%\~ed.tmp" 2>nul
+        set /p _DOCKER_OK=<"%TEMP%\~ed.tmp"
+        del "%TEMP%\~ed.tmp" >nul 2>&1
     )
-) else (
-    powershell -NoLogo -NoProfile -Command "Write-Host '  [AVISO] Docker no disponible. Procesamiento local activo.' -ForegroundColor Yellow"
 )
+if not "%_DOCKER_OK%"=="1" goto :sin_docker
+if not exist "%~dp0grabaciones" mkdir "%~dp0grabaciones"
+if not exist "%~dp0modelos" mkdir "%~dp0modelos"
+echo         Levantando contenedores...
+docker compose up -d >nul 2>&1
+if errorlevel 1 wsl bash "%~dp0docker_up.sh" >nul 2>&1
+if errorlevel 1 (
+    powershell -NoLogo -NoProfile -Command "Write-Host '  [AVISO] Docker no arranco. Procesamiento local activo.' -ForegroundColor Yellow"
+) else (
+    powershell -NoLogo -NoProfile -Command "Write-Host '  [OK] Backend Docker activo.' -ForegroundColor Green"
+)
+goto :con_docker
+:sin_docker
+powershell -NoLogo -NoProfile -Command "Write-Host '  [AVISO] Docker no disponible. Procesamiento local activo.' -ForegroundColor Yellow"
+:con_docker
 echo.
 
 powershell -NoLogo -NoProfile -Command "& { $l = '  ' + ('-' * 56); Write-Host '  [4/4] Iniciando el agente...' -ForegroundColor White; Write-Host ''; Write-Host '  Interfaz : http://127.0.0.1:8765  (se abre automaticamente)' -ForegroundColor Cyan; Write-Host '  Atajos   : Ctrl+Alt+R rescatar  |  Ctrl+Alt+N grabar  |  Ctrl+Alt+S detener' -ForegroundColor DarkGray; Write-Host '  Consola  : escribe q + Enter para salir' -ForegroundColor DarkGray; Write-Host $l -ForegroundColor DarkGray; Write-Host '' }"
