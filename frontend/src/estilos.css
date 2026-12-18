@@ -260,6 +260,32 @@ audio.reproductor { background: transparent; height: 40px; }
 .flecha { color: var(--suave); }
 .hablantes .btn { justify-self: start; }
 
+/* ---------- selector de dispositivos (audio) ---------- */
+.cfg-disp-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 500; font-size: 13.5px; margin-bottom: 5px; }
+.cfg-disp-lista {
+  display: grid; gap: 4px; margin: 6px 0; padding: 6px;
+  border: 1px solid var(--borde); border-radius: var(--radio-sm); background: var(--fondo);
+  max-height: 200px; overflow-y: auto;
+}
+.cfg-disp-item {
+  border: none; background: transparent; color: var(--texto); font: inherit; font-size: 13px;
+  padding: 7px 10px; border-radius: 6px; cursor: pointer; text-align: left;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  transition: background 0.1s;
+}
+.cfg-disp-item:hover { background: var(--panel); }
+.cfg-disp-item.activo { background: rgb(109 94 248 / 10%); font-weight: 600; }
+.cfg-disp-item.defecto { }
+.cfg-disp-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.cfg-disp-tag { font-size: 11px; color: var(--suave); background: var(--panel); border: 1px solid var(--borde); border-radius: 99px; padding: 1px 7px; white-space: nowrap; flex: none; }
+.cfg-disp-acciones { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.cfg-disp-acciones small { color: var(--suave); font-size: 12px; }
+.cfg-nivel { margin-top: 8px; display: grid; gap: 5px; }
+.cfg-nivel-barra { height: 6px; background: var(--borde); border-radius: 3px; overflow: hidden; }
+.cfg-nivel-barra div { height: 100%; border-radius: 3px; transition: width 0.3s ease; }
+.cfg-nivel-txt { font-size: 12.5px; }
+@keyframes carga { from { width: 0%; } to { width: 100%; } }
+
 /* ---------- exportar dropdown ---------- */
 .exportar-cont { position: relative; }
 .exportar-dropdown {
