@@ -39,6 +39,7 @@ export interface ConfigData {
 export interface ListaDispositivos {
   micros: string[];
   salidas: string[];
+  loopbacks: string[];
   default_mic: string;
   default_salida: string;
   error?: string;

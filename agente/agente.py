@@ -267,9 +267,19 @@ def crear_fuentes(cfg: dict, minutos: float) -> dict:
     if a.get("grabar_sistema", True):
         parl = (a.get("parlantes", "") or "").strip()
         if parl.lower() == "todos":
-            for i, nombre in enumerate(captura.listar_salidas(), 1):
-                fuentes[f"sistema_{i}"] = captura.FuenteAudio(
-                    f"sistema: {nombre}", lambda n=nombre: captura.obtener_loopback(n), minutos)
+            # Usar loopbacks directamente: más fiable que mapear salida→loopback por nombre
+            loops = captura.listar_loopbacks()
+            if loops:
+                for i, nombre_loop in enumerate(loops, 1):
+                    fuentes[f"sistema_{i}"] = captura.FuenteAudio(
+                        f"sistema: {nombre_loop}",
+                        lambda n=nombre_loop: captura.obtener_loopback_directo(n),
+                        minutos)
+            else:
+                # equipo sin loopbacks WASAPI: intentar con salidas (fallback anterior)
+                for i, nombre in enumerate(captura.listar_salidas(), 1):
+                    fuentes[f"sistema_{i}"] = captura.FuenteAudio(
+                        f"sistema: {nombre}", lambda n=nombre: captura.obtener_loopback(n), minutos)
         else:
             fuentes["sistema"] = captura.FuenteAudio(
                 "sistema", lambda: captura.obtener_loopback(parl), minutos)
