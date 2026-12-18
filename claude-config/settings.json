@@ -12,6 +12,13 @@
       "Bash(git diff:*)",
       "Bash(git log:*)",
       "Bash(git add:*)",
+      "Bash(git fetch:*)",
+      "Bash(git checkout:*)",
+      "Bash(git switch:*)",
+      "Bash(git branch:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
       "Bash(.venv/Scripts/python:*)",
       "Bash(.venv\\Scripts\\python:*)",
       "Bash(python -m py_compile:*)",
@@ -29,7 +36,25 @@
       "Read(./.env)",
       "Read(./.env.*)",
       "Bash(rm -rf grabaciones:*)",
-      "Bash(rm -rf modelos:*)"
+      "Bash(rm -rf modelos:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git commit --no-verify:*)",
+      "Bash(git push --no-verify:*)",
+      "Bash(gh pr merge:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/gitflow-guard.sh"
+          }
+        ]
+      }
     ]
   }
 }

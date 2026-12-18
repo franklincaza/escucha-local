@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# commit-msg: valida formato [tipo]: descripcion y coherencia rama/tipo
+
+MSG=$(cat "$1")
+MSG_REGEX='^\[(feat|fix|hotfix|refactor|docs|test|chore|release|style|perf|ci)\]: .{5,72}$'
+AUTO_REGEX='^(Merge |Revert |Initial commit|Squashed commit)'
+BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+
+# Permitir mensajes automaticos de Git
+if echo "$MSG" | grep -qE "$AUTO_REGEX"; then
+    exit 0
+fi
+
+# Validar formato
+if ! echo "$MSG" | grep -qE "$MSG_REGEX"; then
+    echo ""
+    echo "  [ERROR] Formato de commit invalido."
+    echo ""
+    echo "  Formato requerido:  [tipo]: descripcion (5-72 caracteres)"
+    echo "  Tipos validos:      feat, fix, hotfix, refactor, docs, test,"
+    echo "                      chore, release, style, perf, ci"
+    echo ""
+    echo "  Tu mensaje fue:  $MSG"
+    echo ""
+    echo "  Ejemplos correctos:"
+    echo "    [feat]: agregar pantalla de configuracion de ia"
+    echo "    [fix]: corregir error al cargar sesion vacia"
+    echo "    [docs]: actualizar readme con instrucciones de instalacion"
+    echo "    [refactor]: simplificar logica de captura de audio"
+    echo ""
+    exit 1
+fi
+
+# Validar coherencia rama / tipo
+TYPE=$(echo "$MSG" | sed -E 's/^\[([a-z]+)\].*/\1/')
+
+case "$BRANCH" in
+  feature/*)
+    case "$TYPE" in
+      feat|test|docs|refactor|style|chore) ;;
+      *)
+        echo ""
+        echo "  [ERROR] En rama feature/* el tipo debe ser [feat]."
+        echo "  Tipos secundarios permitidos: test, docs, refactor, style, chore"
+        echo "  Tipo usado: [$TYPE]"
+        echo ""
+        exit 1
+        ;;
+    esac
+    ;;
+  bugfix/*)
+    case "$TYPE" in
+      fix|test|docs) ;;
+      *)
+        echo ""
+        echo "  [ERROR] En rama bugfix/* el tipo principal debe ser [fix]."
+        echo "  Tipos permitidos: fix, test, docs"
+        echo "  Tipo usado: [$TYPE]"
+        echo ""
+        exit 1
+        ;;
+    esac
+    ;;
+  hotfix/*)
+    case "$TYPE" in
+      hotfix|fix) ;;
+      *)
+        echo ""
+        echo "  [ERROR] En rama hotfix/* el tipo debe ser [hotfix] o [fix]."
+        echo "  Tipo usado: [$TYPE]"
+        echo ""
+        exit 1
+        ;;
+    esac
+    ;;
+esac
+
+exit 0

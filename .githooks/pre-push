@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# pre-push: bloquea push directo a main y develop
+
+REMOTE=$1
+PROTECTED_REGEX='^(main|develop)$'
+
+while read local_ref local_sha remote_ref remote_sha; do
+    DEST=$(echo "$remote_ref" | sed -E 's|refs/heads/||')
+
+    if echo "$DEST" | grep -qE "$PROTECTED_REGEX"; then
+        echo ""
+        echo "  [ERROR] Push directo a '$DEST' bloqueado."
+        echo ""
+        echo "  Flujo correcto:"
+        echo "    1. Asegurate de estar en tu rama de trabajo (feature/*, bugfix/*, etc.)"
+        echo "    2. git push -u origin <tu-rama>"
+        echo "    3. gh pr create --base $DEST"
+        echo "    4. Espera aprobacion del PR en GitHub."
+        echo ""
+        exit 1
+    fi
+done
+
+exit 0

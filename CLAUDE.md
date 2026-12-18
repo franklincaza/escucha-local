@@ -85,6 +85,50 @@ No hay suite formal todavía (es una tarea pendiente). Mientras tanto:
 - No leas el contenido de `grabaciones/` salvo para depurar y con permiso: son conversaciones privadas. `escucha.log` sí se puede leer.
 - No borres sesiones ni modelos sin confirmación explícita.
 
+## Flujo Git Flow (obligatorio para Claude)
+
+**Regla de oro: NUNCA hagas commit ni push directo a `main` o `develop`. Siempre PR.**
+
+### Pasos que Claude debe seguir
+1. **Actualizar la base:** `git pull origin develop` (o `main` para hotfix).
+2. **Crear la rama** con el prefijo correcto:
+   - `feature/<desc>` → cambio nuevo  
+   - `bugfix/<desc>` → corrección de bug  
+   - `hotfix/<desc>` → urgente en producción  
+   - `release/<x.y.z>` → preparar versión  
+   - `docs/`, `refactor/`, `test/`, `chore/` → según el caso
+3. **Commits** con formato `[tipo]: descripcion en minúscula, imperativo` (5-72 chars).
+4. `git push -u origin <rama>`.
+5. **Crear el PR:** `gh pr create --base develop --title "[tipo]: descripcion"` con cuerpo usando `.github/pull_request_template.md`.
+6. **NUNCA hacer merge.** Mostrar el link del PR y esperar aprobación humana.
+7. Para hotfix y release: crear **dos PR** (uno a main, otro a develop).
+
+### Tipos válidos de commit y rama
+| Rama        | Destino | Tipo commit |
+|-------------|---------|-------------|
+| feature/*   | develop | [feat]      |
+| bugfix/*    | develop | [fix]       |
+| hotfix/*    | main+develop | [hotfix] o [fix] |
+| release/*   | main+develop | [release]   |
+| refactor/*  | develop | [refactor]  |
+| docs/*      | develop | [docs]      |
+| test/*      | develop | [test]      |
+| chore/*     | develop | [chore]     |
+
+### Lo que está bloqueado (hooks + guard)
+- Commits en `main` o `develop` → `pre-commit` lo rechaza
+- Push a `main` o `develop` → `pre-push` lo rechaza
+- `--no-verify`, `--force`, `gh pr merge` → `.claude/hooks/gitflow-guard.sh` lo bloquea
+- Nombre de rama inválido → bloqueado en pre-commit y en el guard
+
+### Activar los hooks (una sola vez por clon)
+```powershell
+.\scripts\setup-hooks.ps1
+```
+O desde bash: `bash scripts/setup-hooks.sh`
+
+---
+
 ## Pendientes / ideas para iterar
 - [ ] **Limpieza inicial:** borrar los archivos sueltos de la versión anterior en la raíz (`app.py`, `captura.py`, `procesar.py`, `ia.py`, `requirements.txt`, `requirements-hablantes.txt`). Ya están reemplazados por `agente/` y `nucleo/`.
 - [ ] Pruebas automáticas (pytest) con los dispositivos y Whisper falsos descritos arriba.

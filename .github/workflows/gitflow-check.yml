@@ -1,0 +1,101 @@
+name: Git Flow Check
+
+on:
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  gitflow-check:
+    name: gitflow-check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Verificar nombre de rama
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          REGEX='^(main|develop|(feature|bugfix|hotfix|refactor|docs|test|chore)\/[a-z0-9._-]+|release\/[0-9]+\.[0-9]+\.[0-9]+)$'
+          if ! echo "$BRANCH" | grep -qE "$REGEX"; then
+            echo "ERROR: Nombre de rama invalido: '$BRANCH'"
+            echo ""
+            echo "Nombres validos:"
+            echo "  feature/descripcion    bugfix/descripcion"
+            echo "  hotfix/descripcion     release/1.2.3"
+            echo "  docs/descripcion       refactor/descripcion"
+            exit 1
+          fi
+          echo "OK: Rama valida: $BRANCH"
+
+      - name: Verificar destino correcto segun tipo de rama
+        env:
+          BRANCH: ${{ github.head_ref }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if echo "$BRANCH" | grep -qE '^(feature|bugfix|refactor|docs|test|chore)/'; then
+            if [ "$BASE" != "develop" ]; then
+              echo "ERROR: Las ramas '$BRANCH' deben ir a develop, no a '$BASE'"
+              exit 1
+            fi
+          fi
+          if echo "$BRANCH" | grep -qE '^hotfix/'; then
+            if [[ "$BASE" != "main" && "$BASE" != "develop" ]]; then
+              echo "ERROR: hotfix/* debe ir a main o develop, no a '$BASE'"
+              exit 1
+            fi
+          fi
+          if echo "$BRANCH" | grep -qE '^release/'; then
+            if [[ "$BASE" != "main" && "$BASE" != "develop" ]]; then
+              echo "ERROR: release/* debe ir a main o develop, no a '$BASE'"
+              exit 1
+            fi
+          fi
+          echo "OK: Destino correcto: $BRANCH -> $BASE"
+
+      - name: Verificar titulo del PR
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          REGEX='^\[(feat|fix|hotfix|refactor|docs|test|chore|release|style|perf|ci)\]: .{5,72}$'
+          if ! echo "$TITLE" | grep -qE "$REGEX"; then
+            echo "ERROR: Titulo del PR invalido: '$TITLE'"
+            echo ""
+            echo "Formato requerido: [tipo]: descripcion (5-72 caracteres)"
+            echo "Ejemplo: [feat]: agregar exportacion a Notion"
+            exit 1
+          fi
+          echo "OK: Titulo valido: $TITLE"
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verificar formato de todos los commits del PR
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          MSG_REGEX='^\[(feat|fix|hotfix|refactor|docs|test|chore|release|style|perf|ci)\]: .{5,72}$'
+          AUTO_REGEX='^(Merge |Revert |Squashed commit|Initial commit)'
+          FAILED=0
+
+          while IFS= read -r msg; do
+            [ -z "$msg" ] && continue
+            if echo "$msg" | grep -qE "$AUTO_REGEX"; then
+              echo "  skip (auto): $msg"
+              continue
+            fi
+            if echo "$msg" | grep -qE "$MSG_REGEX"; then
+              echo "  OK: $msg"
+            else
+              echo "  FALLO: '$msg'"
+              FAILED=1
+            fi
+          done < <(git log --format="%s" "$BASE_SHA..$HEAD_SHA")
+
+          if [ "$FAILED" -eq 1 ]; then
+            echo ""
+            echo "Formato requerido: [tipo]: descripcion (5-72 caracteres)"
+            echo "Tipos: feat, fix, hotfix, refactor, docs, test, chore, release, style, perf, ci"
+            exit 1
+          fi
+          echo "OK: Todos los commits tienen formato correcto."

@@ -1,0 +1,27 @@
+# Forzar LF en scripts de shell (Git Bash en Windows los necesita sin CRLF)
+.githooks/*         text eol=lf
+.claude/hooks/*     text eol=lf
+scripts/*.sh        text eol=lf
+*.sh                text eol=lf
+
+# Archivos de texto normales
+*.py                text eol=lf
+*.ts                text eol=lf
+*.tsx               text eol=lf
+*.css               text eol=lf
+*.json              text eol=lf
+*.toml              text eol=lf
+*.yml               text eol=lf
+*.yaml              text eol=lf
+*.md                text eol=lf
+
+# Windows batch: mantener CRLF
+*.bat               text eol=crlf
+*.ps1               text eol=crlf
+
+# Binarios
+*.jpg               binary
+*.png               binary
+*.gif               binary
+*.ico               binary
+*.woff2             binary

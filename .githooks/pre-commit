@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# pre-commit: bloquea commits directos en main/develop y nombres de rama invalidos
+
+BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+BRANCH_REGEX='^(main|develop|(feature|bugfix|hotfix|refactor|docs|test|chore)\/[a-z0-9._-]+|release\/[0-9]+\.[0-9]+\.[0-9]+)$'
+
+if [[ "$BRANCH" == "main" || "$BRANCH" == "develop" ]]; then
+    echo ""
+    echo "  [ERROR] No se permiten commits directos en '$BRANCH'."
+    echo ""
+    echo "  Flujo correcto:"
+    echo "    git checkout develop"
+    echo "    git pull origin develop"
+    echo "    git checkout -b feature/descripcion-del-cambio"
+    echo "    git commit -m '[feat]: descripcion'"
+    echo "    git push -u origin feature/descripcion-del-cambio"
+    echo "    gh pr create --base develop"
+    echo ""
+    exit 1
+fi
+
+if [[ -n "$BRANCH" ]] && ! echo "$BRANCH" | grep -qE "$BRANCH_REGEX"; then
+    echo ""
+    echo "  [ERROR] Nombre de rama invalido: '$BRANCH'"
+    echo ""
+    echo "  Nombres validos:"
+    echo "    feature/descripcion    bugfix/descripcion"
+    echo "    hotfix/descripcion     release/1.2.3"
+    echo "    docs/descripcion       refactor/descripcion"
+    echo "    test/descripcion       chore/descripcion"
+    echo ""
+    exit 1
+fi
+
+exit 0
