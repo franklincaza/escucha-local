@@ -7,6 +7,189 @@ type Pestana = "notas" | "transcripcion" | "hablantes" | "preguntar";
 const COLORES = ["#3b82f6", "#e5484d", "#30a46c", "#f59e0b", "#8e4ec6", "#12a594", "#d6409f", "#6e56cf"];
 const EN_CURSO = ["pendiente", "en cola", "procesando"];
 
+// ---- utilidades de exportación ----
+
+function descargar(contenido: string, nombre: string, tipo = "text/plain;charset=utf-8") {
+  const blob = new Blob([contenido], { type: tipo });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function slugTitulo(titulo: string) {
+  return titulo
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/gi, "-")
+    .replace(/^-|-$/g, "")
+    .toLowerCase()
+    .slice(0, 40) || "sesion";
+}
+
+function generarChatTxt(s: SesionDetalle): string {
+  const lineas = [
+    "Escucha Local — Transcripción",
+    "=".repeat(44),
+    `Titulo:    ${s.titulo}`,
+    `Tipo:      ${s.modo === "reunion" ? "Reunion" : "Clase"}`,
+    `Fecha:     ${s.inicio_legible}`,
+    `Duracion:  ${reloj(s.duracion)}`,
+  ];
+  if (s.hablantes.length) lineas.push(`Voces:     ${s.hablantes.join(", ")}`);
+  lineas.push("=".repeat(44), "");
+
+  let hablanteActual = "";
+  for (const seg of s.segmentos) {
+    if (seg.quien !== hablanteActual) {
+      if (hablanteActual) lineas.push("");
+      lineas.push(`[${reloj(seg.ini)}] ${seg.quien}`);
+      hablanteActual = seg.quien;
+    }
+    lineas.push(`  ${seg.texto}`);
+  }
+  return lineas.join("\n");
+}
+
+function generarChatMd(s: SesionDetalle): string {
+  const lineas = [
+    `# ${s.titulo}`,
+    "",
+    `**Tipo:** ${s.modo === "reunion" ? "Reunión" : "Clase"} · **Fecha:** ${s.inicio_legible} · **Duración:** ${reloj(s.duracion)}${s.hablantes.length ? ` · **Participantes:** ${s.hablantes.join(", ")}` : ""}`,
+    "",
+    "---",
+    "",
+    "## Transcripción",
+    "",
+  ];
+  for (const seg of s.segmentos) {
+    lineas.push(`**[${reloj(seg.ini)}] ${seg.quien}:**`);
+    lineas.push(`${seg.texto}`);
+    lineas.push("");
+  }
+  if (s.notas) {
+    lineas.push("---", "", "## Notas generadas por IA", "", s.notas);
+  }
+  return lineas.join("\n");
+}
+
+function generarChatJson(s: SesionDetalle): string {
+  const data = {
+    titulo: s.titulo,
+    tipo: s.modo,
+    fecha: s.inicio_legible,
+    duracion_segundos: s.duracion,
+    participantes: s.hablantes,
+    conversacion: s.segmentos.map((seg) => ({
+      tiempo: reloj(seg.ini),
+      tiempo_segundos: Math.round(seg.ini),
+      hablante: seg.quien,
+      texto: seg.texto,
+    })),
+    notas: s.notas ?? null,
+  };
+  return JSON.stringify(data, null, 2);
+}
+
+// Formato compatible con la API de Anthropic / OpenAI (mensajes de chat)
+function generarApiJson(s: SesionDetalle): string {
+  const contextoPrevio = `Transcripción de ${s.modo === "reunion" ? "reunión" : "clase"}: "${s.titulo}" (${s.inicio_legible}, duración ${reloj(s.duracion)})\n\n` +
+    s.segmentos.map((seg) => `[${reloj(seg.ini)}] ${seg.quien}: ${seg.texto}`).join("\n");
+
+  const data = {
+    model: "claude-haiku-5-5",
+    messages: [
+      {
+        role: "user",
+        content: contextoPrevio + "\n\n---\n\n¿En qué te puedo ayudar sobre esta " + (s.modo === "reunion" ? "reunión" : "clase") + "?",
+      },
+    ],
+  };
+  return JSON.stringify(data, null, 2);
+}
+
+// ---- componente menú exportar ----
+
+function ExportarMenu({ s }: { s: SesionDetalle }) {
+  const [abierto, setAbierto] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const fn = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setAbierto(false);
+    };
+    document.addEventListener("mousedown", fn);
+    return () => document.removeEventListener("mousedown", fn);
+  }, [abierto]);
+
+  const nombre = slugTitulo(s.titulo);
+
+  const exportar = (fn: () => void) => { fn(); setAbierto(false); };
+
+  const tieneDatos = s.segmentos.length > 0 || !!s.notas;
+  if (!tieneDatos) return null;
+
+  return (
+    <div className="exportar-cont" ref={ref}>
+      <button className="btn" onClick={() => setAbierto((v) => !v)}>
+        Exportar {abierto ? "▲" : "▼"}
+      </button>
+      {abierto && (
+        <div className="exportar-dropdown">
+          {s.segmentos.length > 0 && (
+            <>
+              <div className="exportar-etiqueta">Descargar conversación</div>
+              <button onClick={() => exportar(() => descargar(generarChatTxt(s), `${nombre}.txt`))}>
+                Chat limpio (.txt) — para leer o compartir
+              </button>
+              <button onClick={() => exportar(() => descargar(generarChatMd(s), `${nombre}.md`, "text/markdown"))}>
+                Markdown (.md) — para pegar en Claude / ChatGPT
+              </button>
+              <button onClick={() => exportar(() => descargar(generarChatJson(s), `${nombre}.json`, "application/json"))}>
+                JSON universal — con hablantes y tiempos
+              </button>
+              <button onClick={() => exportar(() => descargar(generarApiJson(s), `${nombre}-api.json`, "application/json"))}>
+                JSON para API (Anthropic / OpenAI)
+              </button>
+            </>
+          )}
+          {(s.archivos.includes("notas.md") || s.archivos.includes("transcripcion.srt")) && (
+            <div className="sep" />
+          )}
+          {s.archivos.includes("notas.md") && (
+            <>
+              <div className="exportar-etiqueta">Archivos generados</div>
+              <a
+                href={api.archivo(s.id, "notas.md")}
+                download
+                onClick={() => setAbierto(false)}
+              >
+                Notas IA (.md)
+              </a>
+            </>
+          )}
+          {s.archivos.includes("transcripcion.srt") && (
+            <a
+              href={api.archivo(s.id, "transcripcion.srt")}
+              download
+              onClick={() => setAbierto(false)}
+            >
+              Subtítulos (.srt)
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---- componente principal ----
+
 export function DetalleSesion({ id, alCambiar }: { id: string; alCambiar: () => void }) {
   const [s, setS] = useState<SesionDetalle | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -94,6 +277,7 @@ export function DetalleSesion({ id, alCambiar }: { id: string; alCambiar: () => 
               Descargar notas
             </a>
           )}
+          <ExportarMenu s={s} />
           <button
             className="btn fantasma"
             onClick={() => {
@@ -259,7 +443,7 @@ function Hablantes({
             onChange={(e) => setNombres({ ...nombres, [h]: e.target.value })}
           />
           <small>
-            {palabras(h)} palabras · “{ejemplo(h)}…”
+            {palabras(h)} palabras · "{ejemplo(h)}…"
           </small>
         </label>
       ))}
