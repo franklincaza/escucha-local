@@ -58,6 +58,22 @@ RAIZ = os.path.dirname(AQUI)
 sys.path.insert(0, RAIZ)
 sys.path.insert(0, AQUI)
 
+# Carga .env si existe (antes de cualquier import que lea os.environ)
+_env_path = os.path.join(RAIZ, ".env")
+if os.path.isfile(_env_path):
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(_env_path, override=False)
+    except ImportError:
+        # dotenv no instalado: parseamos manualmente (solo KEY=VALUE simples)
+        with open(_env_path, encoding="utf-8") as _fh:
+            for _line in _fh:
+                _line = _line.strip()
+                if _line and not _line.startswith("#") and "=" in _line:
+                    _k, _, _v = _line.partition("=")
+                    if _k.strip() not in os.environ:
+                        os.environ[_k.strip()] = _v.strip()
+
 import captura  # noqa: E402
 from nucleo.config import cargar_config as _cargar, guardar_sesion  # noqa: E402
 
