@@ -73,8 +73,27 @@ if not exist "%~dp0frontend\dist\index.html" (
 echo.
 
 echo  [3/4] Verificando backend Docker (Whisper, diarizacion)...
-wsl docker version >nul 2>&1
-if not errorlevel 1 (
+set _DOCKER_OK=0
+rem Docker nativo (Docker Desktop para Windows) - sin WSL
+docker version >nul 2>&1
+if not errorlevel 1 set _DOCKER_OK=native
+rem Docker via WSL - solo si el nativo no esta, con timeout de 5 s para no colgarse
+if "%_DOCKER_OK%"=="0" (
+    powershell -NoLogo -NoProfile -Command "try{$j=Start-Job{wsl docker version 2>$null};$ok=$j|Wait-Job -Timeout 5;Remove-Job $j -Force;if($ok){'wsl'}else{'0'}}catch{'0'}" > "%TEMP%\~escucha_wsl.tmp" 2>nul
+    set /p _DOCKER_OK=<"%TEMP%\~escucha_wsl.tmp"
+    del "%TEMP%\~escucha_wsl.tmp" >nul 2>&1
+)
+if "%_DOCKER_OK%"=="native" (
+    if not exist "%~dp0grabaciones" mkdir "%~dp0grabaciones"
+    if not exist "%~dp0modelos" mkdir "%~dp0modelos"
+    echo         Levantando contenedores (Docker Desktop)...
+    docker compose up -d >nul 2>&1
+    if errorlevel 1 (
+        powershell -NoLogo -NoProfile -Command "Write-Host '  [AVISO] Docker no arranco. Procesamiento local activo.' -ForegroundColor Yellow"
+    ) else (
+        powershell -NoLogo -NoProfile -Command "Write-Host '  [OK] Backend Docker activo.' -ForegroundColor Green"
+    )
+) else if "%_DOCKER_OK%"=="wsl" (
     if not exist "%~dp0.env" (if exist "%~dp0.env.example" copy "%~dp0.env.example" "%~dp0.env" >nul)
     if not exist "%~dp0grabaciones" mkdir "%~dp0grabaciones"
     if not exist "%~dp0modelos" mkdir "%~dp0modelos"
