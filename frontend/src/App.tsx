@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, type Sesion } from "./api";
+import { Configuracion } from "./componentes/Configuracion";
+import { DetalleSesion } from "./componentes/DetalleSesion";
+import { Grabadora } from "./componentes/Grabadora";
+import { ListaSesiones } from "./componentes/ListaSesiones";
+
+export function App() {
+  const [sesiones, setSesiones] = useState<Sesion[]>([]);
+  const [sel, setSel] = useState<string | null>(() => {
+    const h = location.hash.slice(1);
+    return h && !h.startsWith("/") ? h : null;
+  });
+  const [pagina, setPagina] = useState<"sesiones" | "config">(() =>
+    location.hash === "#/config" ? "config" : "sesiones"
+  );
+  const [backendOk, setBackendOk] = useState(true);
+
+  const recargar = useCallback(
+    () =>
+      api
+        .sesiones()
+        .then((l) => {
+          setSesiones(l);
+          setBackendOk(true);
+        })
+        .catch(() => setBackendOk(false)),
+    [],
+  );
+
+  useEffect(() => {
+    recargar();
+    const t = setInterval(recargar, 5000);
+    return () => clearInterval(t);
+  }, [recargar]);
+
+  useEffect(() => {
+    if (pagina === "config") location.hash = "/config";
+    else if (sel) location.hash = sel;
+    else location.hash = "";
+  }, [pagina, sel]);
+
+  // si la sesión elegida fue borrada, quitar la selección
+  useEffect(() => {
+    if (sel && sesiones.length && !sesiones.some((s) => s.id === sel)) setSel(null);
+  }, [sesiones, sel]);
+
+  return (
+    <div className="app">
+      <header className="barra">
+        <div className="marca">
+          <span className="logo" />
+          Escucha Local
+          <small>solo para ti · nada sale de tu PC</small>
+        </div>
+        <nav className="nav-app">
+          <button className={pagina === "sesiones" ? "on" : ""} onClick={() => setPagina("sesiones")}>
+            Sesiones
+          </button>
+          <button className={pagina === "config" ? "on" : ""} onClick={() => setPagina("config")}>
+            Configuración
+          </button>
+        </nav>
+      </header>
+
+      {pagina === "config" ? (
+        <Configuracion />
+      ) : (
+        <>
+          <Grabadora
+            alTerminar={(id) => {
+              setTimeout(recargar, 1500);
+              setSel(id);
+            }}
+          />
+
+          {!backendOk && (
+            <div className="banda error">
+              No hay conexión con el agente. ¿Está corriendo <code>iniciar_todo.bat</code>?
+            </div>
+          )}
+
+          <div className="cuerpo">
+            <ListaSesiones sesiones={sesiones} seleccion={sel} alElegir={setSel} alCambiar={recargar} />
+            {sel ? (
+              <DetalleSesion key={sel} id={sel} alCambiar={recargar} />
+            ) : (
+              <main className="detalle bienvenida">
+                <h2>¿Tu jefe ya empezó a dar indicaciones?</h2>
+                <p>
+                  Pulsa <strong>Rescatar últimos</strong>: se guarda lo que ya se dijo y la grabación sigue. Al
+                  detener, tendrás la transcripción por persona y tus tareas.
+                </p>
+                <p className="ayuda">
+                  Atajos en cualquier ventana: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd> rescatar ·{" "}
+                  <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd> grabar · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd>{" "}
+                  detener
+                </p>
+              </main>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

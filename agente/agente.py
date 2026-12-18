@@ -1,0 +1,927 @@
+"""Agente de captura de Escucha Local (corre en Windows, FUERA de Docker).
+
+Docker no puede ver el micrófono, los parlantes ni la pantalla de Windows; por eso la
+captura vive aquí. El agente:
+  - graba siempre en un búfer circular (últimos N min) micrófono + todas las salidas,
+  - abre/cierra sesiones (consola, atajos Ctrl+Alt o API HTTP local),
+  - sirve el frontend React en http://127.0.0.1:8765  (ya no necesita Docker para la UI),
+  - si el backend Docker está arriba, le deja el procesamiento (estado "pendiente");
+    si no, procesa la sesión aquí mismo.
+
+API local (solo 127.0.0.1):
+  GET  /                       -> frontend (SPA)
+  GET  /api/salud
+  GET  /api/sesiones
+  GET  /api/sesiones/{id}
+  GET  /api/sesiones/{id}/archivos/{nombre}
+  POST /api/sesiones/{id}/procesar
+  POST /api/sesiones/{id}/renombrar
+  POST /api/importar           (multipart/form-data)
+  PATCH /api/sesiones/{id}
+  DELETE /api/sesiones/{id}?confirmar=true
+  GET  /estado
+  POST /iniciar   {"minutos_atras": 0}
+  POST /detener
+  POST /modo      {"modo": "reunion" | "clase"}
+
+Uso:
+  python agente/agente.py escuchar [--modo reunion|clase] [--sin-consola]
+  python agente/agente.py probar
+  python agente/agente.py procesar [CARPETA]
+  python agente/agente.py importar ARCHIVO [--modo clase]
+  python agente/agente.py renombrar CARPETA "Persona 1=Jefe" [--notas]
+  python agente/agente.py dispositivos
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import glob
+import json
+import mimetypes
+import os
+import queue
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import wave
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+RAIZ = os.path.dirname(AQUI)
+sys.path.insert(0, RAIZ)
+sys.path.insert(0, AQUI)
+
+import captura  # noqa: E402
+from nucleo.config import cargar_config as _cargar, guardar_sesion  # noqa: E402
+
+_ARCH_FALLOS = None
+DIST = os.path.join(RAIZ, "frontend", "dist")
+ARCHIVOS_PUBLICOS = {
+    "grabacion.mp4", "grabacion.m4a", "microfono.wav", "sistema.wav", "audio.wav",
+    "notas.md", "transcripcion.md", "transcripcion.srt", "transcripcion.json",
+}
+NOMBRE_OK = re.compile(r"^[\w\-. ]+$")
+
+_cola_proc: queue.Queue = queue.Queue()
+_en_cola: set[str] = set()
+_lock_cola = threading.Lock()
+
+
+# =====================================================================
+#  Configuración y entorno (solo Windows/host)
+# =====================================================================
+def asegurar_ffmpeg() -> str | None:
+    """Encuentra ffmpeg aunque no esté en el PATH (winget, choco, C:\\ffmpeg)."""
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    local = os.environ.get("LOCALAPPDATA", "")
+    candidatos = [
+        os.path.join(local, "Microsoft", "WinGet", "Links", "ffmpeg.exe"),
+        *glob.glob(os.path.join(local, "Microsoft", "WinGet", "Packages", "*FFmpeg*", "**", "bin", "ffmpeg.exe"),
+                   recursive=True),
+        r"C:\ProgramData\chocolatey\bin\ffmpeg.exe",
+        r"C:\ffmpeg\bin\ffmpeg.exe",
+        r"C:\Program Files\ffmpeg\bin\ffmpeg.exe",
+    ]
+    for c in candidatos:
+        if c and os.path.isfile(c):
+            os.environ["PATH"] = os.path.dirname(c) + os.pathsep + os.environ.get("PATH", "")
+            return c
+    return None
+
+
+def cargar_config(ruta: str | None = None) -> dict:
+    global _ARCH_FALLOS
+    cfg = _cargar(ruta)
+    # Merge overrides guardados desde la UI
+    _arch_local = os.path.join(RAIZ, "config.local.json")
+    if os.path.isfile(_arch_local):
+        try:
+            with open(_arch_local, encoding="utf-8") as fh:
+                for sec, vals in json.load(fh).items():
+                    if sec in cfg and isinstance(vals, dict):
+                        cfg[sec].update(vals)
+        except Exception:  # noqa: BLE001
+            pass
+    tmp = os.path.join(RAIZ, "tmp")
+    os.makedirs(tmp, exist_ok=True)
+    os.environ["TEMP"] = os.environ["TMP"] = tmp
+    import tempfile
+    tempfile.tempdir = tmp
+    asegurar_ffmpeg()
+    captura.RUTA_LOG = os.path.join(cfg["general"]["carpeta_salida"], "escucha.log")
+    try:
+        import faulthandler
+        _ARCH_FALLOS = open(captura.RUTA_LOG, "a", encoding="utf-8")
+        faulthandler.enable(_ARCH_FALLOS)
+    except Exception:  # noqa: BLE001
+        pass
+    return cfg
+
+
+def nueva_carpeta(cfg: dict, modo: str, t: float, sufijo: str = "") -> str:
+    nombre = dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d_%H%M") + f"_{modo}" + (f"_{sufijo}" if sufijo else "")
+    ruta = os.path.join(cfg["general"]["carpeta_salida"], nombre)
+    base, i = ruta, 2
+    while os.path.exists(ruta):
+        ruta = f"{base}_{i}"
+        i += 1
+    os.makedirs(ruta)
+    return ruta
+
+
+def backend_disponible(cfg: dict) -> bool:
+    url = cfg["agente"].get("url_backend", "http://localhost:8000/api/salud")
+    try:
+        with urllib.request.urlopen(url, timeout=1.5) as r:
+            return r.status == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def abrir(ruta: str):
+    try:
+        if sys.platform == "win32":
+            os.startfile(ruta)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", ruta])
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# =====================================================================
+#  Procesamiento en cola (recoge sesiones "pendiente")
+# =====================================================================
+def _encolar(sid: str):
+    with _lock_cola:
+        if sid in _en_cola:
+            return
+        _en_cola.add(sid)
+    _cola_proc.put(sid)
+
+
+def _arrancar_trabajador(cfg: dict):
+    base = cfg["general"]["carpeta_salida"]
+
+    def _trabajador():
+        while True:
+            sid = _cola_proc.get()
+            ruta = os.path.join(base, sid)
+            try:
+                from nucleo import procesar as _proc
+                _proc.procesar_sesion(ruta, cfg, quien="agente")
+            except Exception as ex:  # noqa: BLE001
+                captura.registrar(f"[error] procesando {sid}: {ex}")
+            finally:
+                with _lock_cola:
+                    _en_cola.discard(sid)
+
+    def _vigilante():
+        from nucleo.config import leer_sesion
+        while True:
+            try:
+                for sid in os.listdir(base):
+                    sj = os.path.join(base, sid, "sesion.json")
+                    if os.path.isfile(sj):
+                        try:
+                            if leer_sesion(os.path.join(base, sid)).get("estado") == "pendiente":
+                                _encolar(sid)
+                        except Exception:  # noqa: BLE001
+                            pass
+            except FileNotFoundError:
+                pass
+            time.sleep(3)
+
+    threading.Thread(target=_trabajador, daemon=True).start()
+    threading.Thread(target=_vigilante, daemon=True).start()
+
+
+# =====================================================================
+#  Resumen de sesión (mismo formato que backend/api.py)
+# =====================================================================
+def _resumen(base: str, sid: str) -> dict:
+    from nucleo.config import leer_sesion
+    ruta = os.path.join(base, sid)
+    meta = leer_sesion(ruta)
+    archivos = sorted(f for f in os.listdir(ruta) if f in ARCHIVOS_PUBLICOS)
+    hablantes: list[str] = []
+    tj = os.path.join(ruta, "transcripcion.json")
+    if os.path.exists(tj):
+        try:
+            with open(tj, encoding="utf-8") as f:
+                hablantes = list(dict.fromkeys(s["quien"] for s in json.load(f)["segmentos"]))
+        except Exception:  # noqa: BLE001
+            pass
+    with _lock_cola:
+        en_cola = sid in _en_cola
+    estado = meta.get("estado") or ("listo" if "notas.md" in archivos else "grabado")
+    return {
+        "id": sid,
+        "titulo": (meta.get("titulo") or sid).replace("_", " "),
+        "modo": meta.get("modo", "reunion"),
+        "inicio": meta.get("inicio"),
+        "inicio_legible": meta.get("inicio_legible", ""),
+        "duracion": meta.get("duracion", 0),
+        "estado": "en cola" if en_cola and estado == "pendiente" else estado,
+        "error": meta.get("error"),
+        "archivos": archivos,
+        "hablantes": hablantes,
+    }
+
+
+# =====================================================================
+#  Fuentes de audio
+# =====================================================================
+def crear_fuentes(cfg: dict, minutos: float) -> dict:
+    a = cfg["audio"]
+    fuentes = {}
+    if a.get("grabar_microfono", True):
+        fuentes["microfono"] = captura.FuenteAudio(
+            "microfono", lambda: captura.obtener_microfono(a.get("microfono", "")), minutos)
+    if a.get("grabar_sistema", True):
+        parl = (a.get("parlantes", "") or "").strip()
+        if parl.lower() == "todos":
+            for i, nombre in enumerate(captura.listar_salidas(), 1):
+                fuentes[f"sistema_{i}"] = captura.FuenteAudio(
+                    f"sistema: {nombre}", lambda n=nombre: captura.obtener_loopback(n), minutos)
+        else:
+            fuentes["sistema"] = captura.FuenteAudio(
+                "sistema", lambda: captura.obtener_loopback(parl), minutos)
+    return fuentes
+
+
+def juntar_pistas_sistema(carpeta: str, pistas: dict) -> dict:
+    partes = [k for k in pistas if k.startswith("sistema_")]
+    if not partes:
+        return pistas
+    rutas = [os.path.join(carpeta, pistas[k]) for k in partes]
+    captura.mezclar_wavs(rutas, os.path.join(carpeta, "sistema.wav"))
+    for r in rutas:
+        try:
+            os.remove(r)
+        except OSError:
+            pass
+    nuevas = {k: v for k, v in pistas.items() if not k.startswith("sistema_")}
+    nuevas["sistema"] = "sistema.wav"
+    return nuevas
+
+
+# =====================================================================
+#  Escucha: búfer continuo + sesiones
+# =====================================================================
+class Escucha:
+    def __init__(self, cfg: dict, modo: str):
+        self.cfg = cfg
+        self.modo = modo
+        g = cfg["general"]
+        self.minutos = int(g.get("minutos_buffer", 30))
+        self.fuentes = crear_fuentes(cfg, self.minutos)
+        self.pantalla = None
+        if cfg["video"].get("habilitado", True) and shutil.which("ffmpeg"):
+            self.pantalla = captura.GrabadorPantalla(
+                cfg["video"], self.minutos, os.path.join(g["carpeta_salida"], ".buffer_pantalla"))
+        self.sesion: dict | None = None
+        self.ultima: dict | None = None
+        self.lock = threading.Lock()
+
+    def arrancar(self):
+        for f in self.fuentes.values():
+            f.start()
+        for f in self.fuentes.values():
+            f.listo.wait(10)
+        if self.pantalla:
+            self.pantalla.arrancar_buffer()
+
+    def disponible(self) -> float:
+        vivas = [f.segundos_disponibles() for f in self.fuentes.values() if not f.error]
+        return max(vivas, default=0.0)
+
+    def estado(self) -> dict:
+        s = self.sesion
+        return {
+            "grabando": bool(s),
+            "modo": self.modo,
+            "carpeta": os.path.basename(s["carpeta"]) if s else None,
+            "desde": s["t_desde"] if s else None,
+            "segundos": (time.time() - s["t_desde"]) if s else 0,
+            "buffer_segundos": self.disponible(),
+            "buffer_max_segundos": self.minutos * 60,
+            "fuentes": {f.nombre: ("error: " + str(f.error)) if f.error else "ok" for f in self.fuentes.values()},
+            "pantalla": ("continuo" if self.pantalla.continuo else "sesiones") if self.pantalla else "no",
+            "ultima": self.ultima,
+        }
+
+    def iniciar(self, segundos_atras: float = 0.0) -> dict:
+        with self.lock:
+            if self.sesion:
+                return {"ok": False, "mensaje": "Ya hay una sesión grabando."}
+            ahora = time.time()
+            atras = min(segundos_atras, self.disponible())
+            t_desde = ahora - atras
+            carpeta = nueva_carpeta(self.cfg, self.modo, t_desde)
+            pistas = {}
+            for nombre, f in self.fuentes.items():
+                if f.error:
+                    continue
+                archivo = f"{nombre}.wav"
+                f.iniciar_sesion(os.path.join(carpeta, archivo), t_desde)
+                pistas[nombre] = archivo
+            if not pistas:
+                captura.registrar("[error] Ninguna fuente de audio funciona. Ejecuta probar_audio.bat")
+                return {"ok": False, "mensaje": "Ninguna fuente de audio funciona."}
+            if self.pantalla:
+                self.pantalla.iniciar_sesion(carpeta)
+            self.sesion = {"carpeta": carpeta, "t_desde": t_desde, "pistas": pistas}
+            previo = f"{atras / 60:.1f} min" if atras >= 60 else f"{atras:.0f} s"
+            extra = f" (incluye los {previo} anteriores)" if atras > 1 else ""
+            print(f"● GRABANDO [{self.modo}]{extra} -> {carpeta}")
+            return {"ok": True, "carpeta": os.path.basename(carpeta), "segundos_atras": atras}
+
+    def detener(self) -> dict:
+        with self.lock:
+            if not self.sesion:
+                return {"ok": False, "mensaje": "No hay sesión activa."}
+            s, self.sesion = self.sesion, None
+            t_hasta = time.time()
+            for f in self.fuentes.values():
+                f.terminar_sesion()
+        carpeta = s["carpeta"]
+        s["pistas"] = juntar_pistas_sistema(carpeta, s["pistas"])
+        meta = {"modo": self.modo, "inicio": s["t_desde"], "fin": t_hasta,
+                "inicio_legible": dt.datetime.fromtimestamp(s["t_desde"]).strftime("%Y-%m-%d %H:%M"),
+                "duracion": t_hasta - s["t_desde"], "pistas": s["pistas"], "estado": "grabado"}
+        guardar_sesion(carpeta, meta)
+        print(f"■ Sesión guardada ({(t_hasta - s['t_desde']) / 60:.1f} min).")
+        self.ultima = {"carpeta": os.path.basename(carpeta), "fin": t_hasta}
+        threading.Thread(target=self._post_sesion, args=(carpeta, s, t_hasta), daemon=False).start()
+        return {"ok": True, "carpeta": os.path.basename(carpeta)}
+
+    def _post_sesion(self, carpeta: str, s: dict, t_hasta: float):
+        try:
+            video, desfase = (None, 0.0)
+            if self.pantalla:
+                video, desfase = self.pantalla.terminar_sesion(carpeta, s["t_desde"], t_hasta)
+            if shutil.which("ffmpeg"):
+                captura.unir_video_y_audio(
+                    carpeta, video, desfase, [os.path.join(carpeta, p) for p in s["pistas"].values()])
+            from nucleo.config import marcar_estado
+            modo_proc = self.cfg["agente"].get("procesamiento", "auto")
+            if modo_proc == "docker" or (modo_proc == "auto" and backend_disponible(self.cfg)):
+                marcar_estado(carpeta, "pendiente")
+                print("  -> El backend (Docker) generará las notas.")
+                return
+            from nucleo import procesar
+            print("  Procesando aquí (backend Docker no disponible)...")
+            procesar.procesar_sesion(carpeta, self.cfg, quien="agente")
+            print("✔ Notas listas:", os.path.join(carpeta, "notas.md"))
+            if self.cfg["agente"].get("abrir_notas", True):
+                abrir(os.path.join(carpeta, "notas.md"))
+        except Exception as e:  # noqa: BLE001
+            import traceback
+            captura.registrar(traceback.format_exc())
+            print(f"[error] Procesando {carpeta}: {e}\n  Reintenta con procesar_ultima.bat")
+
+    def parar(self):
+        if self.sesion:
+            self.detener()
+        for f in self.fuentes.values():
+            f.parar()
+        if self.pantalla:
+            self.pantalla.parar()
+
+
+# =====================================================================
+#  API HTTP local — agente + frontend + sesiones
+# =====================================================================
+def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
+    base = cfg["general"]["carpeta_salida"]
+
+    class H(BaseHTTPRequestHandler):
+        def _cors(self):
+            origen = self.headers.get("Origin", "")
+            if origen in origenes or "*" in origenes:
+                self.send_header("Access-Control-Allow-Origin", origen or "*")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+
+        def _json(self, cod: int, datos):
+            cuerpo = json.dumps(datos, ensure_ascii=False).encode()
+            self.send_response(cod)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self._cors()
+            self.end_headers()
+            self.wfile.write(cuerpo)
+
+        def _body(self) -> dict:
+            n = int(self.headers.get("Content-Length") or 0)
+            if not n:
+                return {}
+            try:
+                return json.loads(self.rfile.read(n))
+            except Exception:  # noqa: BLE001
+                return {}
+
+        def _estatico(self, url_path: str) -> bool:
+            """Sirve archivos de frontend/dist/. Devuelve True si se sirvió algo."""
+            if not os.path.isdir(DIST):
+                return False
+            ruta_limpia = urllib.parse.unquote(url_path.split("?")[0])
+            if ruta_limpia in ("/", ""):
+                ruta_limpia = "/index.html"
+            ruta_archivo = os.path.normpath(os.path.join(DIST, ruta_limpia.lstrip("/")))
+            if not ruta_archivo.startswith(DIST):
+                return False
+            if not os.path.isfile(ruta_archivo):
+                # SPA fallback: cualquier ruta desconocida sirve index.html
+                ruta_archivo = os.path.join(DIST, "index.html")
+                if not os.path.isfile(ruta_archivo):
+                    return False
+            mime, _ = mimetypes.guess_type(ruta_archivo)
+            with open(ruta_archivo, "rb") as f:
+                contenido = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", mime or "application/octet-stream")
+            self.send_header("Content-Length", str(len(contenido)))
+            self.end_headers()
+            self.wfile.write(contenido)
+            return True
+
+        def _archivo_sesion(self, sid: str, nombre: str):
+            if nombre not in ARCHIVOS_PUBLICOS:
+                return self._json(404, {"error": "archivo no disponible"})
+            ruta = os.path.join(base, sid, nombre)
+            if not os.path.isfile(ruta):
+                return self._json(404, {"error": "archivo no encontrado"})
+            mime, _ = mimetypes.guess_type(ruta)
+            with open(ruta, "rb") as f:
+                contenido = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", mime or "application/octet-stream")
+            self.send_header("Content-Length", str(len(contenido)))
+            self.send_header("Content-Disposition", f'inline; filename="{sid}_{nombre}"')
+            self.end_headers()
+            self.wfile.write(contenido)
+
+        def _sid_valido(self, sid: str) -> bool:
+            return bool(NOMBRE_OK.match(sid)) and os.path.isfile(os.path.join(base, sid, "sesion.json"))
+
+        def do_OPTIONS(self):  # noqa: N802
+            self.send_response(204)
+            self._cors()
+            self.end_headers()
+
+        def do_GET(self):  # noqa: N802
+            path = urllib.parse.unquote(self.path.split("?")[0]).rstrip("/")
+
+            # ── Agente ──────────────────────────────────────────────
+            if path in ("/estado", ""):
+                return self._json(200, e.estado())
+
+            # ── API sesiones ─────────────────────────────────────────
+            if path == "/api/salud":
+                with _lock_cola:
+                    n = len(_en_cola)
+                return self._json(200, {"ok": True, "cola": n})
+
+            if path == "/api/config":
+                return self._json(200, {
+                    "ia": {k: cfg["ia"].get(k, "") for k in
+                           ["proveedor", "base_url", "api_key_env", "modelo", "max_caracteres_por_bloque"]},
+                    "transcripcion": {k: cfg["transcripcion"].get(k, "") for k in
+                                      ["motor", "modelo_local", "dispositivo"]},
+                    "general": {k: cfg["general"].get(k) for k in
+                                ["idioma", "minutos_buffer", "modo_por_defecto"]},
+                    "audio": {k: cfg["audio"].get(k) for k in
+                              ["microfono", "parlantes", "quitar_eco", "grabar_microfono", "grabar_sistema"]},
+                })
+
+            if path == "/api/sesiones":
+                out = []
+                for sid in os.listdir(base):
+                    if os.path.isfile(os.path.join(base, sid, "sesion.json")):
+                        try:
+                            out.append(_resumen(base, sid))
+                        except Exception:  # noqa: BLE001
+                            pass
+                return self._json(200, sorted(out, key=lambda s: s.get("inicio") or 0, reverse=True))
+
+            if path.startswith("/api/sesiones/"):
+                partes = path[len("/api/sesiones/"):].split("/")
+                sid = partes[0]
+                if not self._sid_valido(sid):
+                    return self._json(404, {"error": "sesión no encontrada"})
+                if len(partes) == 1:
+                    r = _resumen(base, sid)
+                    ruta = os.path.join(base, sid)
+                    notas_f = os.path.join(ruta, "notas.md")
+                    r["notas"] = open(notas_f, encoding="utf-8").read() if os.path.exists(notas_f) else None
+                    r["segmentos"] = []
+                    tj = os.path.join(ruta, "transcripcion.json")
+                    if os.path.exists(tj):
+                        with open(tj, encoding="utf-8") as f:
+                            r["segmentos"] = json.load(f)["segmentos"]
+                    return self._json(200, r)
+                if len(partes) == 3 and partes[1] == "archivos":
+                    return self._archivo_sesion(sid, partes[2])
+                return self._json(404, {"error": "no existe"})
+
+            # ── Archivos estáticos del frontend ──────────────────────
+            if not self._estatico(self.path):
+                self._json(404, {"error": "no encontrado"})
+
+        def do_PATCH(self):  # noqa: N802
+            path = urllib.parse.unquote(self.path).rstrip("/")
+            if path.startswith("/api/sesiones/"):
+                sid = path[len("/api/sesiones/"):]
+                if "/" in sid or not self._sid_valido(sid):
+                    return self._json(404, {"error": "sesión no encontrada"})
+                b = self._body()
+                from nucleo.config import leer_sesion
+                meta = leer_sesion(os.path.join(base, sid))
+                if "titulo" in b:
+                    meta["titulo"] = str(b["titulo"])[:200]
+                if b.get("modo") in ("reunion", "clase"):
+                    meta["modo"] = b["modo"]
+                guardar_sesion(os.path.join(base, sid), meta)
+                return self._json(200, _resumen(base, sid))
+            self._json(404, {"error": "no existe"})
+
+        def do_DELETE(self):  # noqa: N802
+            path = urllib.parse.unquote(self.path.split("?")[0]).rstrip("/")
+            query = self.path.split("?")[1] if "?" in self.path else ""
+            if path.startswith("/api/sesiones/"):
+                sid = path[len("/api/sesiones/"):]
+                if "/" in sid or not self._sid_valido(sid):
+                    return self._json(404, {"error": "sesión no encontrada"})
+                if "confirmar=true" not in query:
+                    return self._json(400, {"error": "Añade ?confirmar=true: borrar es permanente."})
+                shutil.rmtree(os.path.join(base, sid))
+                return self._json(200, {"ok": True})
+            self._json(404, {"error": "no existe"})
+
+        def do_POST(self):  # noqa: N802
+            path = urllib.parse.unquote(self.path).rstrip("/")
+
+            # ── Rutas de API (sin exigir JSON Content-Type) ──────────
+            if path.startswith("/api/"):
+                ct = self.headers.get("Content-Type", "")
+
+                if path == "/api/config":
+                    b = self._body()
+                    secs_ok = {"ia", "transcripcion", "general", "audio"}
+                    local_path = os.path.join(RAIZ, "config.local.json")
+                    existente: dict = {}
+                    if os.path.isfile(local_path):
+                        try:
+                            with open(local_path, encoding="utf-8") as fh:
+                                existente = json.load(fh)
+                        except Exception:  # noqa: BLE001
+                            pass
+                    for sec, vals in b.items():
+                        if sec in secs_ok and isinstance(vals, dict):
+                            existente.setdefault(sec, {}).update(vals)
+                            cfg.setdefault(sec, {}).update(vals)
+                    tmp = local_path + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as fh:
+                        json.dump(existente, fh, ensure_ascii=False, indent=2)
+                    os.replace(tmp, local_path)
+                    return self._json(200, {"ok": True})
+
+                if path == "/api/importar":
+                    return self._importar()
+
+                if path.startswith("/api/sesiones/"):
+                    partes = path[len("/api/sesiones/"):].split("/")
+                    sid = partes[0]
+                    if not self._sid_valido(sid):
+                        return self._json(404, {"error": "sesión no encontrada"})
+                    if len(partes) == 2 and partes[1] == "procesar":
+                        from nucleo.config import marcar_estado
+                        marcar_estado(os.path.join(base, sid), "pendiente")
+                        _encolar(sid)
+                        return self._json(200, {"ok": True})
+                    if len(partes) == 2 and partes[1] == "renombrar":
+                        b = self._body()
+                        ruta = os.path.join(base, sid)
+                        if not os.path.exists(os.path.join(ruta, "transcripcion.json")):
+                            return self._json(409, {"error": "La sesión aún no tiene transcripción."})
+                        limpios = {str(k): str(v).strip() for k, v in b.items() if str(v).strip()}
+                        def _renom():
+                            from nucleo import procesar as _p
+                            _p.renombrar(ruta, limpios, cfg, True)
+                        threading.Thread(target=_renom, daemon=True).start()
+                        return self._json(200, {"ok": True})
+
+                    if len(partes) == 2 and partes[1] == "preguntar":
+                        b = self._body()
+                        pregunta = str(b.get("pregunta", "")).strip()
+                        if not pregunta:
+                            return self._json(400, {"error": "pregunta vacía"})
+                        ruta = os.path.join(base, sid)
+                        contexto = ""
+                        for nombre in ["notas.md", "transcripcion.md"]:
+                            fp = os.path.join(ruta, nombre)
+                            if os.path.isfile(fp):
+                                with open(fp, encoding="utf-8") as fh:
+                                    contexto += f"\n\n--- {nombre} ---\n{fh.read()[:20000]}"
+                        if not contexto:
+                            return self._json(409, {"error": "La sesión no tiene contenido todavía. Procésala primero."})
+                        try:
+                            from nucleo.ia import completar
+                            sistema = ("Eres el asistente personal del usuario. Responde SOLO basándote "
+                                       "en el material de la sesión que se te proporciona. "
+                                       "Responde en español y en Markdown. No inventes nada.")
+                            respuesta = completar(cfg["ia"], sistema,
+                                                  f"Material de la sesión:{contexto}\n\nPregunta: {pregunta}")
+                            return self._json(200, {"respuesta": respuesta})
+                        except Exception as ex:  # noqa: BLE001
+                            return self._json(500, {"error": str(ex)})
+
+                return self._json(404, {"error": "no existe"})
+
+            # ── Rutas del agente (exigen JSON para prevenir CSRF) ────
+            if "application/json" not in (self.headers.get("Content-Type") or ""):
+                return self._json(415, {"error": "se requiere Content-Type: application/json"})
+            b = self._body()
+            if path == "/iniciar":
+                return self._json(200, e.iniciar(float(b.get("minutos_atras", 0)) * 60))
+            if path == "/detener":
+                return self._json(200, e.detener())
+            if path == "/modo":
+                if b.get("modo") in ("reunion", "clase"):
+                    e.modo = b["modo"]
+                return self._json(200, {"ok": True, "modo": e.modo})
+            self._json(404, {"error": "no existe"})
+
+        def _importar(self):
+            import cgi as _cgi
+            ct = self.headers.get("Content-Type", "")
+            if "multipart/form-data" not in ct:
+                return self._json(400, {"error": "se requiere multipart/form-data"})
+            env = {
+                "REQUEST_METHOD": "POST",
+                "CONTENT_TYPE": ct,
+                "CONTENT_LENGTH": self.headers.get("Content-Length", "0"),
+            }
+            try:
+                form = _cgi.FieldStorage(fp=self.rfile, headers=self.headers, environ=env)
+                modo = form.getvalue("modo", "clase")
+                if modo not in ("reunion", "clase"):
+                    modo = "clase"
+                campo = form["archivo"]
+                nombre_original = campo.filename or "importado"
+                contenido = campo.file.read()
+            except Exception as ex:  # noqa: BLE001
+                return self._json(400, {"error": f"error leyendo el archivo: {ex}"})
+
+            t = time.time()
+            sid_base = dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d_%H%M") + f"_{modo}_importado"
+            ruta = os.path.join(base, sid_base)
+            i = 2
+            while os.path.exists(ruta):
+                ruta = os.path.join(base, f"{sid_base}_{i}")
+                i += 1
+            os.makedirs(ruta)
+
+            ext = os.path.splitext(nombre_original)[1][:10]
+            original = os.path.join(ruta, f"_original{ext}")
+            with open(original, "wb") as f:
+                f.write(contenido)
+
+            wav = os.path.join(ruta, "audio.wav")
+            ffmpeg = shutil.which("ffmpeg")
+            if not ffmpeg:
+                shutil.rmtree(ruta, ignore_errors=True)
+                return self._json(400, {"error": "ffmpeg no encontrado"})
+            r = subprocess.run(
+                [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", original,
+                 "-ac", "1", "-ar", "16000", "-vn", wav],
+                capture_output=True, text=True)
+            if r.returncode != 0:
+                shutil.rmtree(ruta, ignore_errors=True)
+                return self._json(400, {"error": f"No pude leer el archivo: {r.stderr[-300:]}"})
+
+            with wave.open(wav, "rb") as wf:
+                dur = wf.getnframes() / wf.getframerate()
+
+            if ext.lower() in (".mp4", ".m4a"):
+                os.replace(original, os.path.join(ruta, f"grabacion{ext.lower()}"))
+            else:
+                os.remove(original)
+
+            sid = os.path.basename(ruta)
+            guardar_sesion(ruta, {
+                "modo": modo, "titulo": nombre_original, "inicio": t,
+                "inicio_legible": dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M"),
+                "duracion": dur, "pistas": {"microfono": "audio.wav"}, "estado": "pendiente",
+            })
+            _encolar(sid)
+            return self._json(200, _resumen(base, sid))
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", puerto), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+# =====================================================================
+#  Comandos
+# =====================================================================
+AYUDA = """
+Teclas (escribe la letra y Enter):
+  r  RESCATAR: guarda los últimos {m} min y sigue grabando   (Ctrl+Alt+R)
+  r5 rescatar solo los últimos 5 min (r10, r15...)
+  n  NUEVA sesión desde ahora                                 (Ctrl+Alt+N)
+  s  DETENER y generar notas                                  (Ctrl+Alt+S)
+  c  cambiar modo reunión/clase       e  estado       q  salir
+"""
+
+
+def cmd_escuchar(cfg: dict, modo: str, sin_consola: bool = False):
+    e = Escucha(cfg, modo)
+    print("Iniciando captura (búfer de los últimos", e.minutos, "min)...")
+    e.arrancar()
+    for n, f in e.fuentes.items():
+        print(f"  {n}: {'ERROR ' + str(f.error) if f.error else 'ok'}")
+    captura.registrar("Backend de audio: " + ("PyAudioWPatch" if captura._usar_pyaudio() else "soundcard"))
+    print("  pantalla:", "búfer continuo" if e.pantalla and e.pantalla.continuo
+          else ("solo durante sesiones" if e.pantalla else "desactivada / sin ffmpeg"))
+
+    ag = cfg["agente"]
+    puerto = int(ag.get("puerto", 8765))
+
+    _arrancar_trabajador(cfg)
+
+    try:
+        servir_api(e, cfg, puerto, ag.get("origenes_permitidos", ["http://127.0.0.1:8765"]))
+        url = f"http://127.0.0.1:{puerto}"
+        print(f"  Interfaz: {url}")
+        if os.path.isdir(DIST):
+            webbrowser.open(url + "/sesiones")
+        else:
+            print(f"  [aviso] frontend/dist no encontrado. Ejecuta: cd frontend && npm install && npm run build")
+    except OSError as err:
+        print(f"  API local: no disponible ({err}). ¿Ya hay otro agente abierto?")
+
+    try:
+        import keyboard
+        keyboard.add_hotkey("ctrl+alt+r", lambda: e.iniciar(e.minutos * 60))
+        keyboard.add_hotkey("ctrl+alt+n", lambda: e.iniciar(0))
+        keyboard.add_hotkey("ctrl+alt+s", lambda: e.detener())
+        print("  atajos globales: activos")
+    except Exception:  # noqa: BLE001
+        print("  atajos globales: no disponibles (pip install keyboard)")
+
+    if sin_consola:
+        print("Modo sin consola: controla desde http://127.0.0.1:{puerto} o con Ctrl+Alt+R/N/S. Ctrl+C para salir.")
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
+        e.parar()
+        return
+
+    print(AYUDA.format(m=e.minutos))
+    try:
+        while True:
+            op = input("> ").strip().lower()
+            if op.startswith("r"):
+                mins = float(op[1:]) if op[1:].replace(".", "").isdigit() else e.minutos
+                print(e.iniciar(mins * 60).get("mensaje", ""))
+            elif op == "n":
+                print(e.iniciar(0).get("mensaje", ""))
+            elif op == "s":
+                print(e.detener().get("mensaje", ""))
+            elif op == "c":
+                e.modo = "clase" if e.modo == "reunion" else "reunion"
+                print("Modo:", e.modo)
+            elif op == "e":
+                est = e.estado()
+                print(f"Modo {est['modo']} | búfer {est['buffer_segundos'] / 60:.1f} min | "
+                      f"{'GRABANDO ' + est['carpeta'] if est['grabando'] else 'sin sesión'}")
+            elif op == "q":
+                break
+            elif op:
+                print(AYUDA.format(m=e.minutos))
+    except (KeyboardInterrupt, EOFError):
+        pass
+    print("Cerrando...")
+    e.parar()
+
+
+def cmd_probar(cfg: dict, segundos: int = 8):
+    import numpy as np
+    captura.listar_dispositivos()
+    fuentes = {f.nombre: f for f in crear_fuentes(cfg, 1).values()}
+    captura.registrar("Backend de audio: " + ("PyAudioWPatch" if captura._usar_pyaudio() else "soundcard"))
+    print(f"\nPRUEBA: durante {segundos} s habla y pon a sonar un video o una llamada...")
+    for f in fuentes.values():
+        f.start()
+    time.sleep(segundos)
+    captura.registrar("Fin de la grabación de prueba, calculando niveles...")
+    niveles = {}
+    for nombre, f in fuentes.items():
+        f.detener.set()
+        if f.error:
+            niveles[nombre] = "ERROR"
+            continue
+        with f.lock:
+            datos = np.concatenate([c for _, c in f.buffer]) if f.buffer else np.zeros(1, np.int16)
+        pico = int(np.abs(datos.astype(np.int32)).max())
+        niveles[nombre] = "BIEN" if pico > 1500 else ("BAJO" if pico > 200 else "SILENCIO")
+        captura.registrar(f"PRUEBA {nombre}: {niveles[nombre]} (pico {pico})")
+    sis = [v for k, v in niveles.items() if k.startswith("sistema")]
+    mic = [v for k, v in niveles.items() if k.startswith("microfono")]
+    print()
+    if mic and mic[0] != "BIEN":
+        print("Micrófono: revisa 'microfono' en config.toml y el volumen de entrada de Windows.")
+    if sis and "BIEN" not in sis:
+        print("Audio de la reunión en SILENCIO: ¿estaba sonando algo? Si sí, revisa 'parlantes' en config.toml.")
+    if (not mic or mic[0] == "BIEN") and (not sis or "BIEN" in sis):
+        print("TODO OK. Las salidas en SILENCIO son normales: solo suena la que estás usando.")
+
+
+def cmd_importar(cfg: dict, archivo: str, modo: str):
+    from nucleo import procesar
+    archivo = os.path.abspath(archivo)
+    t = os.path.getmtime(archivo)
+    carpeta = nueva_carpeta(cfg, modo, t, "importado")
+    wav = os.path.join(carpeta, "audio.wav")
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", archivo,
+                    "-ac", "1", "-ar", "16000", "-vn", wav], check=True)
+    with wave.open(wav, "rb") as w:
+        dur = w.getnframes() / w.getframerate()
+    meta = {"modo": modo, "titulo": os.path.basename(archivo), "inicio": t,
+            "inicio_legible": dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M"),
+            "duracion": dur, "origen": archivo, "pistas": {"microfono": "audio.wav"}, "estado": "pendiente"}
+    guardar_sesion(carpeta, meta)
+    procesar.procesar_sesion(carpeta, cfg, quien="agente")
+    abrir(os.path.join(carpeta, "notas.md"))
+
+
+def ultima_sesion(cfg: dict) -> str | None:
+    base = cfg["general"]["carpeta_salida"]
+    ses = sorted(d for d in os.listdir(base) if os.path.exists(os.path.join(base, d, "sesion.json")))
+    return os.path.join(base, ses[-1]) if ses else None
+
+
+def main():
+    p = argparse.ArgumentParser(description="Agente de Escucha Local: graba en Windows y (opcional) procesa.")
+    p.add_argument("--config", help="ruta a config.toml")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("escuchar")
+    a.add_argument("--modo", choices=["reunion", "clase"])
+    a.add_argument("--sin-consola", action="store_true")
+    b = sub.add_parser("importar")
+    b.add_argument("archivo")
+    b.add_argument("--modo", choices=["reunion", "clase"])
+    c = sub.add_parser("procesar")
+    c.add_argument("carpeta", nargs="?")
+    d = sub.add_parser("renombrar")
+    d.add_argument("carpeta")
+    d.add_argument("cambios", nargs="+", help='"Persona 1=Jefe"')
+    d.add_argument("--notas", action="store_true")
+    sub.add_parser("dispositivos")
+    sub.add_parser("probar")
+    args = p.parse_args()
+
+    cfg = cargar_config(args.config)
+    modo = getattr(args, "modo", None) or cfg["general"].get("modo_por_defecto", "reunion")
+
+    if args.cmd == "escuchar":
+        cmd_escuchar(cfg, modo, args.sin_consola)
+    elif args.cmd == "importar":
+        cmd_importar(cfg, args.archivo, modo)
+    elif args.cmd == "procesar":
+        from nucleo import procesar
+        carpeta = args.carpeta or ultima_sesion(cfg)
+        if not carpeta:
+            print("No hay sesiones.")
+            return
+        print("Procesando:", carpeta)
+        procesar.procesar_sesion(carpeta, cfg, quien="agente")
+        abrir(os.path.join(carpeta, "notas.md"))
+    elif args.cmd == "renombrar":
+        from nucleo import procesar
+        procesar.renombrar(args.carpeta, dict(x.split("=", 1) for x in args.cambios), cfg, args.notas)
+        print("Hablantes renombrados.")
+    elif args.cmd == "probar":
+        cmd_probar(cfg)
+    elif args.cmd == "dispositivos":
+        captura.listar_dispositivos()
+
+
+if __name__ == "__main__":
+    main()

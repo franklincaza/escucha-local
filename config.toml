@@ -1,0 +1,84 @@
+# =============================================================
+#  Escucha Local — configuración
+#  Todo se queda en tu equipo salvo que elijas un proveedor por API.
+# =============================================================
+
+[general]
+carpeta_salida = "grabaciones"   # relativo = dentro de la carpeta de la app (D:)
+idioma = "es"                                 # "es", "en"... o "" para detectar
+minutos_buffer = 60        # cuántos minutos hacia atrás puedes "rescatar" (la SESIÓN es ilimitada)
+modo_por_defecto = "reunion"                  # reunion | clase
+
+[agente]
+# Quién genera las notas al detener una sesión:
+#   "auto"   -> si el backend Docker responde, él; si no, el agente aquí mismo
+#   "docker" -> siempre el backend (la sesión queda "pendiente" hasta que esté arriba)
+#   "local"  -> siempre el agente (sin Docker)
+procesamiento = "auto"
+puerto = 8765                                   # API local que usa el frontend
+url_backend = "http://localhost:8080/api/salud"
+origenes_permitidos = ["http://localhost:8080", "http://127.0.0.1:8080", "http://localhost:5173"]
+abrir_notas = true                              # abrir notas.md al terminar (procesamiento local)
+
+[audio]
+grabar_microfono = true    # tu voz (micrófono del PC, diadema o un Boya por USB)
+grabar_sistema = true      # lo que suena en tu PC: Teams, Zoom, Meet, clase virtual...
+# Tus micrófonos (Configuración > Sonido > Entrada):
+#   "WEBCAM" -> Micrófono GENERAL WEBCAM   (tu predeterminado actual)
+#   "E09"    -> Micrófono Lenovo Services E09 (úsalo si es tu diadema/audífonos en Teams)
+#   (Steam Streaming Microphone es virtual: no lo uses)
+# Vacío = sigue el predeterminado de Windows, igual que Teams en "Predeterminado".
+microfono = ""
+# "todos" = graba todas tus salidas a la vez (parlantes Realtek, audífonos E09, NVIDIA)
+#           y las mezcla: funciona aunque cambies de parlantes a audífonos.
+# Vacío = solo la salida predeterminada; o parte del nombre, ej. "Realtek" o "E09".
+parlantes = "todos"
+quitar_eco = true          # quita frases tuyas duplicadas si no usas audífonos
+
+[video]
+habilitado = true          # graba la pantalla durante la sesión
+buffer_continuo = false    # true = también guarda los últimos N min de pantalla (más CPU y disco)
+fps = 5                    # 5 fps basta para slides y pantallas compartidas
+pantalla = "desktop"       # "desktop" o "title=Nombre exacto de la ventana"
+calidad_crf = 30           # 23 = mejor calidad, 32 = archivos más pequeños
+
+[transcripcion]
+motor = "local"            # "local" (faster-whisper, sin internet) | "api"
+# Tamaño (descarga) -> base 145 MB (rápido, aceptable) | small 480 MB (recomendado)
+#                     medium 1.5 GB | large-v3-turbo 1.6 GB (mejor, ideal con GPU)
+modelo_local = "small"     # en D: hay espacio: buen equilibrio para español
+dispositivo = "auto"       # auto (usa GPU si se puede, si no CPU) | cpu | cuda
+carpeta_modelos = "modelos" # relativo = dentro de la carpeta de la app (D:)
+# Solo si motor = "api" (cualquier endpoint compatible con OpenAI /audio/transcriptions):
+api_base_url = "https://api.groq.com/openai/v1"
+api_key_env = "GROQ_API_KEY"   # nombre de la variable de entorno, NO la llave
+api_modelo = "whisper-large-v3"
+
+[hablantes]
+separar = true             # separar "Persona 1, Persona 2..." (requiere pyannote.audio)
+hf_token_env = "HF_TOKEN"  # token de Hugging Face, solo para descargar el modelo una vez
+modelo = "pyannote/speaker-diarization-community-1"
+nombre_yo = "Yo"           # cómo se etiqueta tu micrófono
+min_hablantes = 0          # 0 = automático
+max_hablantes = 0
+
+[ia]
+# proveedor: "ninguno" | "openai_compatible" | "anthropic"
+#   ninguno            -> notas sin IA (extrae tareas, fechas y pendientes por reglas)
+#   openai_compatible  -> Ollama, LM Studio, OpenAI, Groq, OpenRouter, Gemini, Azure, DeepSeek...
+#   anthropic          -> Claude
+# Configurado para tu Ollama local (100% privado). Si Ollama no está abierto,
+# las notas se generan igual, sin IA.
+proveedor = "openai_compatible"
+base_url = "http://localhost:11434/v1"   # Ollama local
+api_key_env = ""                         # ej. "OPENAI_API_KEY"; vacío si es local
+modelo = ""                              # vacío = usa el primer modelo instalado en Ollama
+max_caracteres_por_bloque = 24000        # transcripciones largas se resumen por partes
+
+# ---- Ejemplos (copia el bloque que quieras dentro de [ia]) ----
+# OpenAI:     base_url = "https://api.openai.com/v1"                              api_key_env = "OPENAI_API_KEY"     modelo = "gpt-4o-mini"
+# Groq:       base_url = "https://api.groq.com/openai/v1"                         api_key_env = "GROQ_API_KEY"       modelo = "llama-3.3-70b-versatile"
+# OpenRouter: base_url = "https://openrouter.ai/api/v1"                           api_key_env = "OPENROUTER_API_KEY" modelo = "..."
+# Gemini:     base_url = "https://generativelanguage.googleapis.com/v1beta/openai" api_key_env = "GEMINI_API_KEY"     modelo = "gemini-2.5-flash"
+# LM Studio:  base_url = "http://localhost:1234/v1"                               api_key_env = ""                   modelo = "<el cargado>"
+# Claude:     proveedor = "anthropic"  base_url = "https://api.anthropic.com"     api_key_env = "ANTHROPIC_API_KEY"  modelo = "claude-sonnet-5-5"

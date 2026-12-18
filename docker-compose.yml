@@ -1,0 +1,45 @@
+# Escucha Local — backend + frontend en Docker.
+# La CAPTURA (micrófono, audio del PC, pantalla) NO va aquí: corre en Windows con
+# scripts\iniciar_agente.bat, porque Docker no ve los dispositivos del host.
+#
+#   docker compose up -d --build      -> http://localhost:8080
+#   docker compose logs -f backend
+#
+# Separación de hablantes en Docker (+~1.5 GB): CON_HABLANTES=true y HF_TOKEN en .env
+
+name: escucha-local
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      network: host          # usa el DNS del host WSL durante el build (apt-get)
+      args:
+        CON_HABLANTES: ${CON_HABLANTES:-false}
+    volumes:
+      - ./config.toml:/app/config.toml:ro
+      - ./grabaciones:/app/grabaciones      # compartida con el agente de Windows
+      - ./modelos:/app/modelos              # Whisper/pyannote (en D:, no en C:)
+    environment:
+      ESCUCHA_DISPOSITIVO: ${ESCUCHA_DISPOSITIVO:-cpu}
+      HF_TOKEN: ${HF_TOKEN:-}
+      # Llaves de IA por API (si usas alguna). Defínelas en .env, nunca en config.toml
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # para llegar a Ollama del PC
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      network: host          # misma corrección de red WSL que el backend
+    ports:
+      - "8080:80"                              # WSL2 reenvía a Windows automáticamente
+    depends_on:
+      - backend
+    restart: unless-stopped

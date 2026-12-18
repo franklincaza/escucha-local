@@ -1,0 +1,16 @@
+# entorno y datos privados
+.venv/
+__pycache__/
+*.pyc
+tmp/
+grabaciones/
+modelos/
+.env
+*.log
+# frontend
+frontend/node_modules/
+frontend/dist/
+# Configuración local (sobreescrituras de la UI, puede tener API keys)
+config.local.json
+# Claude Code (ajustes personales)
+.claude/settings.local.json

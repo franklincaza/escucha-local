@@ -1,0 +1,4 @@
+# Opcional: separar a cada persona (diarización local con pyannote).
+# Pesa ~2 GB (incluye PyTorch). Si tienes GPU NVIDIA instala antes torch con CUDA:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+pyannote.audio>=3.3

@@ -1,0 +1,11 @@
+.venv
+**/__pycache__
+grabaciones
+modelos
+tmp
+frontend/node_modules
+frontend/dist
+.git
+.env
+*.wav
+*.mp4

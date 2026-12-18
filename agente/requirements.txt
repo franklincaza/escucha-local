@@ -1,0 +1,8 @@
+# Agente de captura (Windows). El procesamiento local usa también faster-whisper.
+numpy
+PyAudioWPatch; sys_platform == "win32"
+soundcard>=0.4.4
+keyboard
+requests
+faster-whisper>=1.1
+tomli; python_version < "3.11"

@@ -1,0 +1,118 @@
+// Dos orígenes de datos:
+//  - backend (Docker) en /api        -> sesiones, notas, transcripciones
+//  - agente (Windows) en 127.0.0.1   -> grabar / rescatar / detener
+
+export type Estado = "grabado" | "pendiente" | "en cola" | "procesando" | "listo" | "error";
+
+export interface Segmento {
+  ini: number;
+  fin: number;
+  texto: string;
+  quien: string;
+}
+
+export interface Sesion {
+  id: string;
+  titulo: string;
+  modo: "reunion" | "clase";
+  inicio: number | null;
+  inicio_legible: string;
+  duracion: number;
+  estado: Estado;
+  error?: string | null;
+  archivos: string[];
+  hablantes: string[];
+}
+
+export interface SesionDetalle extends Sesion {
+  notas: string | null;
+  segmentos: Segmento[];
+}
+
+export interface ConfigData {
+  ia: { proveedor: string; base_url: string; api_key_env: string; modelo: string; max_caracteres_por_bloque: number };
+  transcripcion: { motor: string; modelo_local: string; dispositivo: string };
+  general: { idioma: string; minutos_buffer: number; modo_por_defecto: string };
+  audio: { microfono: string; parlantes: string; quitar_eco: boolean; grabar_microfono: boolean; grabar_sistema: boolean };
+}
+
+export interface EstadoAgente {
+  grabando: boolean;
+  modo: "reunion" | "clase";
+  carpeta: string | null;
+  segundos: number;
+  buffer_segundos: number;
+  buffer_max_segundos: number;
+  fuentes: Record<string, string>;
+  pantalla: string;
+  ultima: { carpeta: string; fin: number } | null;
+}
+
+async function json<T>(r: Response): Promise<T> {
+  if (!r.ok) {
+    let msg = `${r.status} ${r.statusText}`;
+    try {
+      const b = await r.json();
+      msg = b.detail || b.mensaje || msg;
+    } catch {
+      /* sin cuerpo */
+    }
+    throw new Error(msg);
+  }
+  return r.json() as Promise<T>;
+}
+
+const jsonPost = (body: unknown, method = "POST"): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+// ---------------- backend ----------------
+export const api = {
+  sesiones: () => fetch("/api/sesiones").then(json<Sesion[]>),
+  sesion: (id: string) => fetch(`/api/sesiones/${encodeURIComponent(id)}`).then(json<SesionDetalle>),
+  procesar: (id: string) =>
+    fetch(`/api/sesiones/${encodeURIComponent(id)}/procesar`, { method: "POST" }).then(json),
+  renombrar: (id: string, cambios: Record<string, string>) =>
+    fetch(`/api/sesiones/${encodeURIComponent(id)}/renombrar`, jsonPost(cambios)).then(json),
+  editar: (id: string, datos: Partial<Pick<Sesion, "titulo" | "modo">>) =>
+    fetch(`/api/sesiones/${encodeURIComponent(id)}`, jsonPost(datos, "PATCH")).then(json<Sesion>),
+  borrar: (id: string) =>
+    fetch(`/api/sesiones/${encodeURIComponent(id)}?confirmar=true`, { method: "DELETE" }).then(json),
+  importar: (archivo: File, modo: string) => {
+    const fd = new FormData();
+    fd.append("archivo", archivo);
+    fd.append("modo", modo);
+    return fetch("/api/importar", { method: "POST", body: fd }).then(json<Sesion>);
+  },
+  preguntar: (id: string, pregunta: string) =>
+    fetch(`/api/sesiones/${encodeURIComponent(id)}/preguntar`, jsonPost({ pregunta }))
+      .then(json<{ respuesta: string }>),
+  archivo: (id: string, nombre: string) =>
+    `/api/sesiones/${encodeURIComponent(id)}/archivos/${encodeURIComponent(nombre)}`,
+  leerConfig: () => fetch("/api/config").then(json<ConfigData>),
+  guardarConfig: (cambios: Record<string, Record<string, unknown>>) =>
+    fetch("/api/config", jsonPost(cambios)).then(json<{ ok: boolean }>),
+  salud: () => fetch("/api/salud").then(json<{ ok: boolean; cola: number }>),
+};
+
+// ---------------- agente (Windows) ----------------
+const PUERTO_AGENTE = Number(localStorage.getItem("puertoAgente") || 8765);
+const AGENTE = `http://127.0.0.1:${PUERTO_AGENTE}`;
+
+export const agente = {
+  estado: () => fetch(`${AGENTE}/estado`).then(json<EstadoAgente>),
+  iniciar: (minutos_atras = 0) =>
+    fetch(`${AGENTE}/iniciar`, jsonPost({ minutos_atras })).then(json<{ ok: boolean; mensaje?: string }>),
+  detener: () => fetch(`${AGENTE}/detener`, jsonPost({})).then(json<{ ok: boolean; mensaje?: string }>),
+  modo: (modo: string) => fetch(`${AGENTE}/modo`, jsonPost({ modo })).then(json),
+};
+
+export const reloj = (s: number) => {
+  s = Math.max(0, Math.floor(s));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${String(m).padStart(2, "0")}:${ss}`;
+};
