@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "prepare": "node ../scripts/setup-hooks.js"
   },
   "dependencies": {
     "dompurify": "^3.2.0",

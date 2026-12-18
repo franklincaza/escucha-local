@@ -6,6 +6,9 @@ powershell -NoLogo -NoProfile -Command "& { $b = '  ' + ('=' * 56); Write-Host '
 
 cd /d "%~dp0"
 
+rem Activar hooks de Git Flow en este clon (silencioso, idem-potente)
+where git >nul 2>&1 && git config core.hooksPath .githooks >nul 2>&1
+
 rem --- Auto-actualizacion desde GitHub ---
 where git >nul 2>&1
 if errorlevel 1 goto :post_update
