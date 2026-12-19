@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<style>.t{stroke:#132040}@media (prefers-color-scheme:dark){.t{stroke:#ede9e1}}</style>
+<g fill="none" stroke-width="36" stroke-linecap="round" stroke-linejoin="round">
+<path class="t" d="M200.0 82.0L200.0 28.0"/>
+<path stroke="#2ec4b0" d="M283.4 116.6L321.6 78.4"/>
+<path class="t" d="M318.0 200.0L372.0 200.0"/>
+<path stroke="#2ec4b0" d="M283.4 283.4L321.6 321.6"/>
+<path class="t" d="M200.0 318.0L200.0 372.0"/>
+<path stroke="#2ec4b0" d="M116.6 283.4L78.4 321.6"/>
+<path class="t" d="M82.0 200.0L28.0 200.0"/>
+<path class="t" stroke-width="28" d="M200 55C165 52 128 64 100 90"/>
+<path class="t" stroke-width="28" d="M104 40L93 95L149 100"/>
+</g>
+<circle cx="200" cy="200" r="58" fill="#ff6b5e"/>
+</svg>

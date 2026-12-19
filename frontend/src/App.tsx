@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type EstadoBoveda, type Sesion } from "./api";
 import { Desbloqueo } from "./componentes/Desbloqueo";
 import { Configuracion } from "./componentes/Configuracion";
+import { MarcoAcceso } from "./componentes/MarcoAcceso";
 import { DetalleSesion } from "./componentes/DetalleSesion";
 import { Grabadora } from "./componentes/Grabadora";
 import { ListaSesiones } from "./componentes/ListaSesiones";
+import { BotonTema, Logo } from "./tema";
 
 /** No se monta nada de la app hasta que la base de datos esté abierta. */
 export function App() {
@@ -20,11 +22,13 @@ export function App() {
   if (!bov) return null;
   if (bov === "sin-agente") {
     return (
-      <div className="cfg-pagina">
-        <div className="banda error">
-          Abre <code>iniciar_todo.bat</code> y entra por <a href="http://127.0.0.1:8765">http://127.0.0.1:8765</a>.
+      <MarcoAcceso titulo="El agente está apagado" subtitulo="Enciéndelo para entrar a Escucha Local.">
+        <div className="banda error acceso-error">
+          <span>
+            Abre <code>iniciar_todo.bat</code> y entra por <a href="http://127.0.0.1:8765">http://127.0.0.1:8765</a>.
+          </span>
         </div>
-      </div>
+      </MarcoAcceso>
     );
   }
   if (!bov.abierta) return <Desbloqueo inicial={bov} alAbrir={revisar} />;
@@ -75,7 +79,7 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
     <div className="app">
       <header className="barra">
         <div className="marca">
-          <span className="logo" />
+          <Logo className="logo" />
           Escucha Local
           <small>solo para ti · nada sale de tu PC</small>
         </div>
@@ -87,6 +91,7 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
             Configuración
           </button>
           <button onClick={alBloquear}>Bloquear</button>
+          <BotonTema />
         </nav>
       </header>
 
@@ -107,12 +112,16 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
             </div>
           )}
 
-          <div className="cuerpo">
+          <div className={`cuerpo ${sel ? "con-detalle" : ""}`}>
             <ListaSesiones sesiones={sesiones} seleccion={sel} alElegir={setSel} alCambiar={recargar} />
+            {sel && (
+              <button className="btn volver" onClick={() => setSel(null)}>← Sesiones</button>
+            )}
             {sel ? (
               <DetalleSesion key={sel} id={sel} alCambiar={recargar} />
             ) : (
               <main className="detalle bienvenida">
+                <Logo className="logo-bienvenida" />
                 <h2>¿Tu jefe ya empezó a dar indicaciones?</h2>
                 <p>
                   Pulsa <strong>Rescatar últimos</strong>: se guarda lo que ya se dijo y la grabación sigue. Al

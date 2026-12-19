@@ -31,6 +31,8 @@ Ollama (host :11434) ← backend vía host.docker.internal
 | Ruta | Qué es |
 |---|---|
 | `agente/agente.py` | CLI (`escuchar`, `probar`, `procesar`, `importar`, `renombrar`, `dispositivos`) + clase `Escucha` + API HTTP local |
+| `agente/consola.py`, `agente/comandos.py` | estilo de la consola (Rich, logo, logs a color) y comandos interactivos (prompt_toolkit); los comandos usan la misma API HTTP local que la web: una función nueva necesita su comando |
+| `agente/ayuda.py`, `agente/instalador.py` | catálogo de comandos (todo comando nuevo va en `COMANDOS`), autocompletado con `/`; piezas instalables (`instalar`, `diagnostico`, `instalar_todo.bat`) |
 | `agente/captura.py` | `FuenteAudio` (búfer circular, relleno de silencio por reloj, reapertura), `VigilanteDispositivos`, backend PyAudioWPatch / soundcard, `GrabadorPantalla` (ffmpeg gdigrab), mezcla |
 | `nucleo/config.py` | `cargar_config`, `leer_sesion`, `guardar_sesion` (escritura atómica), `marcar_estado` |
 | `nucleo/procesar.py` | transcripción (faster-whisper local o API), diarización (pyannote), quitar eco, unir, salidas .md/.srt/.json |

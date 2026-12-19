@@ -1,4 +1,8 @@
-# Escucha Local
+<p align="center">
+  <img src="frontend/public/logo.svg" alt="Logo de Escucha Local" width="140">
+</p>
+
+<h1 align="center">Escucha Local</h1>
 
 > **Personal meeting & class recorder for Windows.**
 > Grabs your mic, all system audio, and your screen — then transcribes, separates speakers, and generates AI notes with actionable tasks.
@@ -23,6 +27,31 @@
 | **Preguntar a la IA** | Chat sobre la sesión usando tus notas y transcripción como contexto. |
 | **Interfaz web local** | App React accesible en `http://127.0.0.1:8765` sin Docker. |
 | **Configuración visual** | Panel para cambiar IA, Whisper, audio y más sin editar archivos. |
+
+---
+
+## Instalar todo de una vez
+
+```bat
+instalar_todo.bat
+```
+
+Instala lo que falte (Python, librerías, ffmpeg, Node, la interfaz y el modelo Whisper) y pregunta antes. Desde la consola: `/diagnostico` muestra qué falta y `/instalar <pieza>` añade lo opcional (separación de hablantes, Ollama, un modelo de IA, Docker).
+
+---
+
+## Consola
+
+`iniciar_todo.bat` abre una consola con el logo, logs a color y una barra de estado en vivo. Todo lo de la web se puede hacer desde ahí. Escribe `/` y una palabra: el comando se completa solo (por ejemplo, `/contraseña` propone `/desbloquear`). `/ayuda` muestra qué hacer según el momento.
+
+| Para | Comandos |
+|---|---|
+| Abrir o bloquear tu base | `desbloquear`, `crear-base`, `bloquear`, `base` |
+| Grabar | `r`, `r5`, `n`, `s`, `c`, `e` |
+| Sesiones | `sesiones`, `ver`, `transcripcion`, `preguntar`, `renombrar`, `titulo`, `exportar`, `importar`, `borrar` |
+| Ajustes | `config`, `ia`, `dispositivos`, `usar`, `probar` |
+
+El tema de la web (automático, claro u oscuro) se cambia con el botón de la cabecera.
 
 ---
 
