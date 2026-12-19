@@ -17,7 +17,7 @@ import wave
 
 import numpy as np
 
-from nucleo import ia
+from nucleo import ia, teams
 from nucleo.config import leer_sesion, marcar_estado
 
 _MODELO_WHISPER = None
@@ -274,8 +274,13 @@ def escribir_salidas(carpeta: str, meta: dict, segs: list[dict], cfg: dict, con_
         notas = "_No se detectó voz en la grabación._"
     else:
         print("  Generando notas...")
+        contexto = ""
+        yo = cfg.get("hablantes", {}).get("nombre_yo", "Yo")
+        if meta.get("fuente") == "teams" and not any(s["quien"] == yo for s in segs):
+            contexto = ('Es una transcripción de Teams y no sé cuál de los participantes soy yo: '
+                        'no hay un hablante "Yo". Lista las tareas agrupadas por persona.')
         try:
-            notas = ia.generar_notas(cuerpo, meta.get("modo", "reunion"), cfg.get("ia", {}))
+            notas = ia.generar_notas(cuerpo, meta.get("modo", "reunion"), cfg.get("ia", {}), contexto)
         except Exception as e:  # noqa: BLE001
             print(f"  [aviso] Falló la IA ({e}); genero notas sin IA.")
             notas = ia.notas_sin_ia(cuerpo, meta.get("modo", "reunion"))
@@ -299,6 +304,9 @@ def procesar_sesion(carpeta: str, cfg: dict, quien: str = "local"):
 
 def _procesar(carpeta: str, cfg: dict):
     meta = leer_sesion(carpeta)
+    if meta.get("fuente") == "teams":
+        _procesar_teams(carpeta, meta, cfg)
+        return
     idioma = cfg["general"].get("idioma", "es")
     cfg_t, cfg_h = cfg["transcripcion"], cfg["hablantes"]
     nombre_yo = cfg_h.get("nombre_yo", "Yo")
@@ -326,6 +334,17 @@ def _procesar(carpeta: str, cfg: dict):
             asignar_hablantes(mios, diarizar(mic, cfg_h))
     segs = unir(otros + mios)
     escribir_salidas(carpeta, meta, segs, cfg)
+    print(f"  Listo -> {carpeta}")
+
+
+def _procesar_teams(carpeta: str, meta: dict, cfg: dict):
+    """La transcripción ya viene hecha por Teams: solo se lee y se generan las notas."""
+    original = os.path.join(carpeta, meta["transcripcion_original"])
+    with open(original, "rb") as f:
+        segs = teams.leer(original, f.read())
+    cfg_h = cfg["hablantes"]
+    teams.marcar_mis_intervenciones(segs, cfg_h.get("nombre_teams", ""), cfg_h.get("nombre_yo", "Yo"))
+    escribir_salidas(carpeta, meta, unir(segs), cfg)
     print(f"  Listo -> {carpeta}")
 
 

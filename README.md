@@ -239,6 +239,23 @@ El agente detecta automáticamente si el backend Docker está disponible y le de
 
 ---
 
+## Importar reuniones de Microsoft Teams
+
+1. En Teams, abre la reunión → **Recap / Resumen** → **Transcripción** → **Descargar** (`.docx` o `.vtt`).
+2. En Escucha Local pulsa **＋ Importar** y elige el archivo. También por consola:
+   `.venv\Scripts\python agente\agente.py importar "reunion.vtt" --modo reunion`
+
+Se crea una sesión con la transcripción por persona y las notas, y queda en tu base de datos cifrada junto al archivo original. No se conecta a Microsoft: todo sale del archivo que descargaste.
+
+Para que las tareas salgan a tu nombre, escribe en `config.toml` cómo apareces en Teams:
+
+```toml
+[hablantes]
+nombre_teams = "Nombre Apellido"
+```
+
+Si procesas con Docker, reconstruye antes el backend: `docker compose up -d --build`.
+
 ## Modos de notas
 
 ### Modo reunión

@@ -173,6 +173,13 @@ function ExportarMenu({ s }: { s: SesionDetalle }) {
               </a>
             </>
           )}
+          {["teams.vtt", "teams.docx"]
+            .filter((a) => s.archivos.includes(a))
+            .map((a) => (
+              <a key={a} href={api.archivo(s.id, a)} download onClick={() => setAbierto(false)}>
+                Original de Teams (.{a.split(".")[1]})
+              </a>
+            ))}
           {s.archivos.includes("transcripcion.srt") && (
             <a
               href={api.archivo(s.id, "transcripcion.srt")}
