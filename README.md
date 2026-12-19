@@ -1,4 +1,8 @@
-# Escucha Local
+<p align="center">
+  <img src="frontend/public/logo.svg" alt="Logo de Escucha Local" width="140">
+</p>
+
+<h1 align="center">Escucha Local</h1>
 
 > **Personal meeting & class recorder for Windows.**
 > Grabs your mic, all system audio, and your screen — then transcribes, separates speakers, and generates AI notes with actionable tasks.

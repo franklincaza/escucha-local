@@ -39,6 +39,7 @@ export function Desbloqueo({ inicial, alAbrir }: { inicial: EstadoBoveda; alAbri
   return (
     <div className="cfg-pagina">
       <form className="cfg-sec" style={{ maxWidth: 560, width: "100%", justifySelf: "center" }} onSubmit={enviar}>
+        <img className="logo-portada" src="/logo.svg" alt="Escucha Local" />
         <h2>{crear ? "Crear tu base de datos" : "Desbloquear Escucha Local"}</h2>
         <p className="cfg-desc">
           {crear
