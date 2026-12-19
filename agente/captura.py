@@ -79,26 +79,50 @@ def _usar_pyaudio() -> bool:
         return False
 
 
-class _GrabadorPA:
-    """Imita la interfaz de soundcard: with disp.recorder(...) as r: r.record(n)."""
+class DispositivosCambiaron(Exception):
+    """PortAudio se reinició: hay que volver a abrir los dispositivos."""
+
+
+_GENERACION = 0            # sube cada vez que se reinicia PortAudio
+_ENTRADAS: set = set()     # flujos abiertos, para cerrarlos antes de reiniciar
+MARGEN_SEG = 0.15          # colchón para que los datos alcancen a llegar
+
+
+def reiniciar_audio():
+    """PortAudio solo ve los dispositivos que existían al iniciarse. Para que aparezca
+    un Bluetooth conectado después hay que cerrarlo todo e iniciarlo de nuevo.
+    """
+    global _PA, _GENERACION
+    with _PA_LOCK:
+        _GENERACION += 1
+        for entrada in list(_ENTRADAS):
+            entrada.cerrar()
+        if _PA is not None:
+            try:
+                _PA.terminate()
+            except Exception:  # noqa: BLE001
+                pass
+            _PA = None
+
+
+class _Entrada:
+    """Un dispositivo abierto en modo callback: leer nunca se bloquea, aunque el
+    loopback esté en silencio o el dispositivo se haya desconectado.
+    """
 
     def __init__(self, info: dict):
         self.info = info
-
-    def recorder(self, samplerate=SR, channels=1, blocksize=None):
-        return _StreamPA(self.info)
-
-
-class _StreamPA:
-    def __init__(self, info):
-        self.info = info
         self.rate = int(info["defaultSampleRate"])
         self.ch = max(1, int(info["maxInputChannels"]))
-        self.resto = np.zeros(0, np.float32)
+        self.pendiente = np.zeros(0, np.float32)
+        self.llegados: collections.deque = collections.deque()
+        self.fluyendo = False
+        self.ultimo_dato = time.monotonic()
+        self.stream = None
 
-    def __enter__(self):
+    def abrir(self):
         import pyaudiowpatch as pyaudio
-        self.pa = _pa()
+        self.continuar = pyaudio.paContinue
         # Algunos micrófonos (webcams, diademas) reportan canales/frecuencia que luego
         # no aceptan: probamos combinaciones hasta que una abra.
         canales = list(dict.fromkeys([self.ch, 1, 2, 4, 6, 8]))
@@ -106,39 +130,109 @@ class _StreamPA:
         ultimo = None
         for ch in canales:
             for rate in tasas:
+                self.ch, self.rate = ch, rate
                 try:
-                    self.stream = self.pa.open(format=pyaudio.paInt16, channels=ch, rate=rate,
-                                               input=True, input_device_index=int(self.info["index"]),
-                                               frames_per_buffer=int(rate * 0.1))
-                    self.ch, self.rate = ch, rate
+                    self.stream = _pa().open(format=pyaudio.paInt16, channels=ch, rate=rate,
+                                             input=True, input_device_index=int(self.info["index"]),
+                                             frames_per_buffer=int(rate * 0.1),
+                                             stream_callback=self._recibir)
+                    _ENTRADAS.add(self)
                     registrar(f"Audio abierto: {self.info['name']} ({ch} canales, {rate} Hz)")
-                    return self
+                    return
                 except OSError as e:
                     ultimo = e
         raise OSError(f"No pude abrir '{self.info['name']}' con ninguna configuración: {ultimo}")
 
-    def __exit__(self, *a):
-        with _PA_LOCK:
-            try:
-                self.stream.stop_stream()
-                self.stream.close()
-            except Exception:  # noqa: BLE001
-                pass
-
-    def record(self, numframes: int) -> np.ndarray:
-        """Devuelve `numframes` muestras a 16 kHz, float32, forma (n, 1)."""
-        necesarias = int(np.ceil(numframes * self.rate / SR))
-        crudo = self.stream.read(necesarias, exception_on_overflow=False)
+    def _recibir(self, crudo, frames, tiempo, estado):
         x = np.frombuffer(crudo, np.int16).astype(np.float32) / 32768.0
         x = x.reshape(-1, self.ch).mean(axis=1)
         if self.rate != SR:  # re-muestreo lineal a 16 kHz
             n_out = int(len(x) * SR / self.rate)
             x = np.interp(np.linspace(0, len(x) - 1, n_out), np.arange(len(x)), x).astype(np.float32)
-        x = np.concatenate([self.resto, x])
-        out, self.resto = x[:numframes], x[numframes:]
-        if len(out) < numframes:
-            out = np.concatenate([out, np.zeros(numframes - len(out), np.float32)])
-        return out[:, None]
+        self.llegados.append(x)
+        self.ultimo_dato = time.monotonic()
+        return (None, self.continuar)
+
+    def leer(self, n: int) -> np.ndarray:
+        """Siempre `n` muestras; lo que falte es silencio."""
+        nuevos = [self.llegados.popleft() for _ in range(len(self.llegados))]
+        x = np.concatenate([self.pendiente, *nuevos])
+        # tras un silencio, esperar a tener un bloque completo para no entrecortar
+        if not self.fluyendo and len(x) < n and nuevos:
+            self.pendiente = x
+            return np.zeros(n, np.float32)
+        self.fluyendo = len(x) >= n
+        out, self.pendiente = x[:n], x[n:][-2 * SR:]
+        return np.pad(out, (0, n - len(out)))
+
+    def cerrar(self):
+        with _PA_LOCK:
+            _ENTRADAS.discard(self)
+            if self.stream is None:
+                return
+            try:
+                self.stream.stop_stream()
+                self.stream.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.stream = None
+
+
+class _GrabadorPA:
+    """Imita la interfaz de soundcard: with disp.recorder(...) as r: r.record(n).
+    Acepta varios dispositivos y los mezcla en una sola pista.
+    """
+
+    def __init__(self, infos, siempre_entrega: bool = False):
+        self.infos = infos if isinstance(infos, list) else [infos]
+        self.siempre_entrega = siempre_entrega  # un micrófono envía datos aun en silencio
+
+    def recorder(self, samplerate=SR, channels=1, blocksize=None):
+        return _StreamPA(self.infos, self.siempre_entrega)
+
+
+class _StreamPA:
+    def __init__(self, infos, siempre_entrega):
+        self.infos = infos
+        self.siempre_entrega = siempre_entrega
+        self.entradas: list[_Entrada] = []
+
+    def __enter__(self):
+        ultimo = None
+        with _PA_LOCK:
+            self.generacion = _GENERACION
+            for info in self.infos:
+                entrada = _Entrada(info)
+                try:
+                    entrada.abrir()
+                    self.entradas.append(entrada)
+                except OSError as e:
+                    ultimo = e
+                    registrar(f"[aviso] {e}")
+        if not self.entradas:
+            raise OSError(f"No pude abrir ningún dispositivo: {ultimo}")
+        self.proximo = time.monotonic() + MARGEN_SEG
+        return self
+
+    def __exit__(self, *a):
+        for entrada in self.entradas:
+            entrada.cerrar()
+
+    def record(self, numframes: int) -> np.ndarray:
+        """Devuelve `numframes` muestras a 16 kHz, float32, forma (n, 1)."""
+        self.proximo += numframes / SR
+        espera = self.proximo - time.monotonic()
+        if espera < -2:  # el PC estuvo suspendido: no intentar "alcanzar" el reloj
+            self.proximo = time.monotonic()
+        time.sleep(max(0.0, espera))
+        if self.generacion != _GENERACION:
+            raise DispositivosCambiaron()
+        if self.siempre_entrega and time.monotonic() - self.entradas[0].ultimo_dato > 5:
+            raise OSError(f"'{self.entradas[0].info['name']}' dejó de enviar audio")
+        total = np.zeros(numframes, np.float32)
+        for entrada in self.entradas:
+            total += entrada.leer(numframes)
+        return total[:, None]
 
 
 def _pa_dispositivos():
@@ -161,52 +255,67 @@ def _pa_microfono(nombre: str):
     if nombre:
         for d in mics:
             if nombre.lower() in d["name"].lower():
-                return _GrabadorPA(d)
+                return _GrabadorPA(d, siempre_entrega=True)
         registrar(f"[aviso] No encontré un micrófono con '{nombre}', uso el predeterminado.")
     if def_in is None:
         raise RuntimeError("Windows no tiene micrófono predeterminado.")
-    return _GrabadorPA(def_in)
+    return _GrabadorPA(def_in, siempre_entrega=True)
 
 
-def _pa_loopback(nombre: str):
+def _loopback_de(salida: dict, loops: list) -> dict | None:
+    """Encuentra el loopback que corresponde a una salida."""
+    nombre = salida["name"]
+    palabras = [p.lower() for p in nombre.split() if len(p) > 4]
+    criterios = (
+        lambda d: d["name"].startswith(nombre),
+        lambda d: nombre[:25] in d["name"],
+        lambda d: any(p in d["name"].lower() for p in palabras),
+    )
+    for criterio in criterios:
+        for d in loops:
+            if criterio(d):
+                return d
+    return None
+
+
+def _pa_loopback(nombre: str, con_predeterminado: bool):
+    """Loopbacks a grabar:
+      "todos" -> todas las salidas
+      ""      -> la predeterminada de Windows
+      texto   -> esa salida (y además la predeterminada si con_predeterminado,
+                 para no perder la llamada si suena por un Bluetooth recién puesto)
+    """
     _, loops, salidas, _, def_out = _pa_dispositivos()
-
     if not loops:
         raise RuntimeError(
             "No hay dispositivos de loopback WASAPI. "
             "Verifica que el driver de audio soporte WASAPI loopback (pyaudiowpatch)."
         )
 
-    objetivo = None
+    nombre = (nombre or "").strip()
+    if nombre.lower() == "todos":
+        reales = [d for d in loops if "steam" not in d["name"].lower()]
+        return _GrabadorPA(reales or loops)
+
+    elegidas = []
     if nombre:
-        objetivo = next((d for d in salidas if nombre.lower() in d["name"].lower()), None)
-        if not objetivo:
-            registrar(f"[aviso] No encontré parlantes con '{nombre}', pruebo con el predeterminado.")
-    objetivo = objetivo or def_out
+        pedida = next((d for d in salidas if nombre.lower() in d["name"].lower()), None)
+        if pedida:
+            elegidas.append(pedida)
+        else:
+            registrar(f"[aviso] No encontré parlantes con '{nombre}', uso el predeterminado.")
+    if def_out and (con_predeterminado or not elegidas):
+        elegidas.append(def_out)
 
-    if objetivo:
-        nombre_obj = objetivo["name"]
-        # intento 1: el loopback empieza con el nombre de la salida
-        for d in loops:
-            if d["name"].startswith(nombre_obj):
-                return _GrabadorPA(d)
-        # intento 2: los primeros 25 chars del nombre de salida están en el loopback
-        for d in loops:
-            if nombre_obj[:25] in d["name"]:
-                return _GrabadorPA(d)
-        # intento 3: alguna palabra significativa (>4 chars) del nombre salida en el loopback
-        palabras = [p for p in nombre_obj.split() if len(p) > 4]
-        for d in loops:
-            if any(p.lower() in d["name"].lower() for p in palabras):
-                return _GrabadorPA(d)
-        registrar(
-            f"[aviso] No pude emparejar '{nombre_obj}' con un loopback. "
-            f"Loopbacks disponibles: {[d['name'] for d in loops]}"
-        )
-
-    # fallback: usar el primer loopback disponible
-    registrar(f"[aviso] Usando loopback: {loops[0]['name']}")
-    return _GrabadorPA(loops[0])
+    elegidos: dict = {}
+    for salida in elegidas:
+        d = _loopback_de(salida, loops)
+        if d:
+            elegidos[d["index"]] = d
+    if not elegidos:
+        registrar(f"[aviso] No pude emparejar la salida con un loopback, uso: {loops[0]['name']}")
+        return _GrabadorPA(loops[0])
+    return _GrabadorPA(list(elegidos.values()))
 
 
 def _buscar(lista, texto):
@@ -229,13 +338,13 @@ def obtener_microfono(nombre: str = ""):
     return sc.default_microphone()
 
 
-def obtener_loopback(nombre: str = ""):
+def obtener_loopback(nombre: str = "", con_predeterminado: bool = False):
     """Devuelve el 'micrófono loopback' de los parlantes: graba lo que suena."""
     if _usar_pyaudio():
-        return _pa_loopback(nombre)
+        return _pa_loopback(nombre, con_predeterminado)
     import soundcard as sc
     parlante = None
-    if nombre:
+    if nombre and nombre.lower() != "todos":
         parlante = _buscar(sc.all_speakers(), nombre)
         if not parlante:
             print(f"[aviso] No encontré parlantes con '{nombre}', uso los predeterminados.")
@@ -243,64 +352,51 @@ def obtener_loopback(nombre: str = ""):
     return sc.get_microphone(id=str(parlante.name), include_loopback=True)
 
 
-def listar_salidas() -> list[str]:
-    """Nombres de las salidas reales (sin dispositivos virtuales como Steam)."""
-    if _usar_pyaudio():
-        _, _, salidas, _, _ = _pa_dispositivos()
-        nombres = [d["name"] for d in salidas]
-    else:
-        import soundcard as sc
-        nombres = [x.name for x in sc.all_speakers()]
-    return [n for n in nombres if "steam" not in n.lower()]
-
-
-def listar_loopbacks() -> list[str]:
-    """Nombres de los dispositivos de loopback WASAPI disponibles en este equipo."""
-    if _usar_pyaudio():
-        _, loops, _, _, _ = _pa_dispositivos()
-        return [d["name"] for d in loops]
-    import soundcard as sc
-    normales = {m.name for m in sc.all_microphones(include_loopback=False)}
-    return [m.name for m in sc.all_microphones(include_loopback=True) if m.name not in normales]
-
-
-def obtener_loopback_directo(nombre_loopback: str):
-    """Abre un loopback por su nombre exacto (como lo devuelve listar_loopbacks).
-    Evita el mapeo output→loopback y es más fiable en equipos desconocidos.
+def _firma_dispositivos():
+    """Foto de los dispositivos activos y predeterminados. soundcard consulta a Windows
+    en cada llamada, así que ve los cambios sin reiniciar PortAudio.
     """
-    if _usar_pyaudio():
-        _, loops, _, _, _ = _pa_dispositivos()
-        # match exacto
-        for d in loops:
-            if d["name"] == nombre_loopback:
-                return _GrabadorPA(d)
-        # match parcial como fallback
-        for d in loops:
-            if nombre_loopback.lower() in d["name"].lower():
-                return _GrabadorPA(d)
-        if loops:
-            registrar(f"[aviso] No encontré loopback '{nombre_loopback}', uso el primero disponible.")
-            return _GrabadorPA(loops[0])
-        raise RuntimeError("No hay dispositivos de loopback disponibles en este equipo.")
     import soundcard as sc
-    return sc.get_microphone(id=nombre_loopback, include_loopback=True)
+
+    def predeterminado(funcion):
+        try:
+            return funcion().id
+        except Exception:  # noqa: BLE001
+            return None
+
+    return (tuple(sorted(s.id for s in sc.all_speakers())),
+            tuple(sorted(m.id for m in sc.all_microphones())),
+            predeterminado(sc.default_speaker), predeterminado(sc.default_microphone))
 
 
-def mezclar_wavs(rutas: list[str], salida: str):
-    """Suma varias pistas mono 16 kHz alineadas desde el inicio."""
-    pistas = []
-    for r in rutas:
-        with wave.open(r, "rb") as w:
-            pistas.append(np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.int32))
-    largo = max((len(p) for p in pistas), default=0)
-    total = np.zeros(largo, np.int32)
-    for p in pistas:
-        total[: len(p)] += p
-    with wave.open(salida, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(SR)
-        w.writeframes(np.clip(total, -32768, 32767).astype(np.int16).tobytes())
+class VigilanteDispositivos(threading.Thread):
+    """Reinicia el audio cuando se conecta, desconecta o cambia un dispositivo."""
+
+    def __init__(self, cada_seg: float = 2.0):
+        super().__init__(daemon=True, name="vigilante-audio")
+        self.cada_seg = cada_seg
+        self.detener = threading.Event()
+
+    def run(self):
+        try:
+            # soundcard inicializa COM al importarse y falla si el hilo ya lo hizo antes
+            import soundcard  # noqa: F401
+            _init_com_en_hilo()
+            actual = anterior = _firma_dispositivos()
+        except Exception as e:  # noqa: BLE001
+            registrar(f"[aviso] No puedo vigilar cambios de dispositivos de audio: {e!r}")
+            return
+        while not self.detener.wait(self.cada_seg):
+            try:
+                firma = _firma_dispositivos()
+            except Exception:  # noqa: BLE001
+                continue
+            # dos lecturas iguales: Bluetooth tarda unos segundos en estabilizarse
+            if firma != actual and firma == anterior:
+                registrar("[info] Cambiaron los dispositivos de audio: reabro la captura.")
+                actual = firma
+                reiniciar_audio()
+            anterior = firma
 
 
 def obtener_lista_dispositivos() -> dict:
@@ -418,43 +514,62 @@ class FuenteAudio(threading.Thread):
         self.detener = threading.Event()
         self.escritor: wave.Wave_write | None = None
         self.error: Exception | None = None
+        self.abrio = False
         self.listo = threading.Event()
 
     # ---------------- hilo de captura ----------------
     def run(self):
+        """Graba hasta que se pida parar; si el dispositivo falla o cambia, reabre."""
         _init_com_en_hilo()
-        try:
-            n = int(SR * BLOQUE_SEG)
-            with _PA_LOCK:  # abrir dispositivos de a uno (evita que se crucen)
-                disp = self.fabrica()
-                ctx = disp.recorder(samplerate=SR, channels=1, blocksize=n)
-                rec = ctx.__enter__()
-            with _Cerrar(ctx):
-                t0 = time.time()
-                total = 0
+        self.t0 = time.time()
+        self.total = 0
+        while not self.detener.is_set():
+            try:
+                self._capturar()
+            except DispositivosCambiaron:
+                self.detener.wait(0.3)
+            except Exception as e:  # noqa: BLE001
+                if repr(e) != repr(self.error):  # no repetir el mismo error en cada reintento
+                    self._reportar(e)
+                self.error = e
                 self.listo.set()
-                while not self.detener.is_set():
-                    datos = rec.record(numframes=n)
-                    if datos.ndim > 1:
-                        datos = datos.mean(axis=1)
-                    pcm = (np.clip(datos, -1.0, 1.0) * 32767).astype(np.int16)
-                    # El loopback de Windows no entrega datos cuando no suena nada:
-                    # rellenamos con silencio según el reloj para no desincronizar pistas.
-                    esperado = int((time.time() - t0) * SR)
-                    falta = esperado - (total + len(pcm))
-                    if falta > int(SR * 0.3):
-                        pcm = np.concatenate([np.zeros(falta, np.int16), pcm])
-                    t_ini = t0 + total / SR
-                    total += len(pcm)
-                    self._agregar(t_ini, pcm)
-        except Exception as e:  # noqa: BLE001
-            import traceback
-            self.error = e
+                self.detener.wait(3)
+                if self.abrio:  # mantener la línea de tiempo mientras no hay dispositivo
+                    self._guardar(np.zeros(0, np.int16))
+
+    def _capturar(self):
+        n = int(SR * BLOQUE_SEG)
+        with _PA_LOCK:  # abrir dispositivos de a uno (evita que se crucen)
+            disp = self.fabrica()
+            ctx = disp.recorder(samplerate=SR, channels=1, blocksize=n)
+            rec = ctx.__enter__()
+        with _Cerrar(ctx):
+            self.error = None
+            self.abrio = True
             self.listo.set()
-            if isinstance(e, RuntimeError) and "loopback" in str(e):
-                registrar(f"[aviso] '{self.nombre}' no está disponible ahora (¿desconectado?). Se ignora.")
-            else:
-                registrar(f"[error] Fuente '{self.nombre}': {e!r}\n{traceback.format_exc()}")
+            while not self.detener.is_set():
+                datos = rec.record(numframes=n)
+                if datos.ndim > 1:
+                    datos = datos.mean(axis=1)
+                self._guardar((np.clip(datos, -1.0, 1.0) * 32767).astype(np.int16))
+
+    def _guardar(self, pcm: np.ndarray):
+        # Rellenar con silencio según el reloj (huecos al reconectar o suspender)
+        # para no desincronizar las pistas.
+        falta = int((time.time() - self.t0) * SR) - (self.total + len(pcm))
+        if falta > int(SR * 0.5):
+            pcm = np.concatenate([np.zeros(falta, np.int16), pcm])
+        if len(pcm):
+            t_ini = self.t0 + self.total / SR
+            self.total += len(pcm)
+            self._agregar(t_ini, pcm)
+
+    def _reportar(self, e: Exception):
+        import traceback
+        if isinstance(e, RuntimeError) and "loopback" in str(e):
+            registrar(f"[aviso] '{self.nombre}' no está disponible ahora (¿desconectado?). Reintento.")
+        else:
+            registrar(f"[error] Fuente '{self.nombre}': {e!r} (reintento)\n{traceback.format_exc()}")
 
     def _agregar(self, t_ini: float, pcm: np.ndarray):
         with self.lock:
