@@ -14,6 +14,8 @@ sys.path[:0] = [RAIZ, os.path.join(RAIZ, "agente")]
 
 import agente  # noqa: E402
 import api_boveda  # noqa: E402
+import ayuda  # noqa: E402
+import instalador  # noqa: E402
 import comandos  # noqa: E402
 import consola  # noqa: E402
 from nucleo.config import cargar_config, guardar_sesion, leer_sesion  # noqa: E402
@@ -121,6 +123,28 @@ class ConsolaTest(unittest.TestCase):
             comandos.bucle(self.c, cola=lambda: 0, abierta=lambda: False)
             self.assertIs(sys.stdout, envuelta)
         self.assertIs(vistos[0], envuelta.destino)
+
+    def test_barra_completa_el_comando(self):
+        self.assertEqual(ayuda.resolver("ses")[0], "sesiones")
+        self.assertEqual(ayuda.resolver("contraseña")[0], "desbloquear")
+        self.assertIsNone(ayuda.resolver("b")[0])
+        for nombre in ayuda.COMANDOS:
+            if nombre != "q":
+                self.assertTrue(hasattr(comandos.Comandos, "cmd_" + nombre.replace("-", "_")), nombre)
+        self.assertIn("→ /dispositivos", self.correr("/dispo"))
+        self.assertIn("/borrar", self.correr("/b"))
+        self.assertIn("¿Quisiste decir /sesiones", self.correr("sesio"))
+        self.assertIn("Ejemplo", self.correr("/ayuda exportar"))
+
+    def test_instalar_pregunta_antes(self):
+        pieza = instalador.Pieza("prueba", "x", "1 MB", True, lambda c: False, lambda c: [(["x"], ".")])
+        salida = io.StringIO()
+        with mock.patch.object(instalador, "PIEZAS", [pieza]), mock.patch.object(sys, "stdout", salida), \
+                mock.patch.object(instalador, "correr", return_value=True) as correr:
+            self.assertFalse(instalador.instalar({}, "todo", lambda t: False))
+            correr.assert_not_called()
+            self.assertTrue(instalador.instalar({}, "todo", lambda t: True))
+            correr.assert_called_once()
 
     def test_logs_y_logo(self):
         self.assertIn("▲ cuidado", consola.pintar("[aviso] cuidado", "10:00:00").plain)

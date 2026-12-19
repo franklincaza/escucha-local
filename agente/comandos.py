@@ -6,6 +6,7 @@ Los comandos usan la misma API local que la interfaz web, así que se comportan 
 from __future__ import annotations
 
 import getpass
+import html
 import json
 import os
 import shlex
@@ -21,6 +22,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+import ayuda
+import instalador
 from consola import CORAL, SUAVE, VERDE, consola, seguro
 from nucleo.config import RAIZ
 
@@ -33,50 +36,6 @@ PRESETS_IA = {  # los mismos de la pantalla Configuración
     "openai": ("openai_compatible", "https://api.openai.com/v1", "OPENAI_API_KEY", "gpt-4o-mini"),
     "ninguno": ("ninguno", "", "", ""),
 }
-
-# (grupo, comando, argumentos, explicación)
-AYUDA = [
-    ("Grabar", "r", "[min]", "rescatar lo ya dicho y seguir grabando (también r5)"),
-    ("Grabar", "n", "", "nueva sesión desde ahora"),
-    ("Grabar", "s", "", "detener y generar notas"),
-    ("Grabar", "c", "[reunion|clase]", "cambiar el modo"),
-    ("Grabar", "e", "", "estado del agente"),
-    ("Sesiones", "sesiones", "[texto]", "listar o buscar"),
-    ("Sesiones", "ver", "[N]", "notas de la sesión"),
-    ("Sesiones", "transcripcion", "[N]", "texto por persona"),
-    ("Sesiones", "preguntar", "N [pregunta]", "preguntar a la IA"),
-    ("Sesiones", "hablantes", "N", "quién aparece"),
-    ("Sesiones", "renombrar", 'N "Persona 1=Jefe"', "poner nombres"),
-    ("Sesiones", "titulo", "N texto", "cambiar el título"),
-    ("Sesiones", "tipo", "N reunion|clase", "cambiar el tipo de la sesión"),
-    ("Sesiones", "procesar", "N", "volver a generar notas"),
-    ("Sesiones", "exportar", "N formato [carpeta]", "txt md json api srt notas original medio"),
-    ("Sesiones", "reproducir", "N", "abrir el video o audio"),
-    ("Sesiones", "carpeta", "N", "abrir la carpeta"),
-    ("Sesiones", "importar", "archivo [modo]", "audio, video o transcripción de Teams"),
-    ("Sesiones", "borrar", "N", "borrar para siempre"),
-    ("Base", "desbloquear", "[archivo]", "abrir tu base y empezar a capturar"),
-    ("Base", "crear-base", "archivo", "crear una base nueva"),
-    ("Base", "bloquear", "", "guardar, bloquear y dejar de capturar"),
-    ("Base", "base", "", "estado y contenido"),
-    ("Base", "base", "guardar|restaurar", "guardar ahora o restaurar en este PC"),
-    ("Base", "base", "copia|importar ruta", "copiar la base o traer otra"),
-    ("Ajustes", "config", "[sec.clave valor]", "ver o cambiar la configuración"),
-    ("Ajustes", "ia", "ollama|claude|groq|openai|ninguno", "proveedor de IA"),
-    ("Ajustes", "dispositivos", "", "micrófonos y salidas"),
-    ("Ajustes", "usar", "mic|salida N|todos|defecto", "elegir dispositivo"),
-    ("Ajustes", "probar", "mic|salida [N]", "medir el nivel 3 s"),
-    ("Otros", "web", "", "abrir la interfaz"),
-    ("Otros", "limpiar", "", "limpiar la pantalla"),
-    ("Otros", "ayuda", "", "esta lista"),
-    ("Otros", "q", "", "salir"),
-]
-
-ALIAS = {
-    "rescatar": "r", "nueva": "n", "grabar": "n", "detener": "s", "modo": "c", "estado": "e",
-    "ls": "sesiones", "notas": "ver", "abrir": "desbloquear", "salir": "q", "?": "ayuda", "help": "ayuda",
-}
-
 
 def mmss(s: float) -> str:
     m, s = divmod(int(s or 0), 60)
@@ -190,8 +149,9 @@ class ErrorComando(Exception):
 
 
 class Comandos:
-    def __init__(self, escucha, puerto: int, base: str):
+    def __init__(self, escucha, puerto: int, base: str, abierta=lambda: False):
         self.e = escucha
+        self.abierta = abierta
         self.url = f"http://127.0.0.1:{puerto}"
         self.base = base
         self.http = requests.Session()
@@ -254,18 +214,31 @@ class Comandos:
         if not partes:
             return True
         nombre, args = partes[0].lower(), partes[1:]
+        barra = nombre.startswith("/")
+        nombre = nombre.lstrip("/") or "ayuda"
         if nombre[0] == "r" and nombre[1:].replace(".", "", 1).isdigit():
             nombre, args = "r", [nombre[1:]]
-        nombre = ALIAS.get(nombre, nombre)
+        nombre = ayuda.ALIAS.get(nombre, nombre)
+        if barra and nombre not in ayuda.COMANDOS:  # "/ses" -> sesiones
+            unico, candidatas = ayuda.resolver(nombre)
+            if not unico:
+                ayuda.mostrar(nombre, self.abierta())
+                return True
+            nombre = unico
+            consola().print(f"[suave]→ /{nombre}[/]")
         if nombre == "q":
             return False
         funcion = getattr(self, "cmd_" + nombre.replace("-", "_"), None)
         try:
             if not funcion:
-                raise ErrorComando(f"No conozco '{partes[0]}'. Escribe 'ayuda'.")
+                parecidos = " · ".join("/" + n for n in ayuda.buscar(nombre)[:3])
+                raise ErrorComando(f"No conozco '{partes[0]}'. " +
+                                   (f"¿Quisiste decir {parecidos}?" if parecidos else "Escribe /ayuda."))
             funcion(args)
         except (ErrorComando, OSError) as ex:
             consola().print(f"[error]✖[/] {seguro(ex)}")
+            if str(ex).startswith("Uso:"):
+                consola().print(f"[suave]Más: /ayuda {nombre}[/]")
         except KeyboardInterrupt:
             consola().print("[aviso]cancelado[/]")
         return True
@@ -601,24 +574,28 @@ class Comandos:
         os.system("cls" if sys.platform == "win32" else "clear")
 
     def cmd_ayuda(self, args):
-        t = Table(border_style=SUAVE, header_style=f"bold {VERDE}", show_edge=False)
-        for col in ("", "Comando", "Argumentos", "Qué hace"):
-            t.add_column(col)
-        grupo = None
-        for g, cmd, argumentos, texto in AYUDA:
-            if g != grupo and grupo:
-                t.add_section()
-            t.add_row(f"[acento]{g}[/]" if g != grupo else "", f"[coral]{cmd}[/]", seguro(argumentos), texto)
-            grupo = g
-        consola().print(t)
-        consola().print("[suave]N = número del listado 'sesiones'. Tab completa. "
-                        "Atajos globales: Ctrl+Alt+R / N / S.[/]")
+        ayuda.mostrar(args[0] if args else "", self.abierta())
+
+    # ---------------- instalar ----------------
+    def cmd_diagnostico(self, args):
+        instalador.diagnostico(self.cfg())
+
+    def cmd_instalar(self, args):
+        if not args:
+            return self.cmd_diagnostico(args)
+        nombre = args[0].lower()
+        if nombre != "todo" and nombre not in instalador.NOMBRES:
+            raise ErrorComando("Uso: instalar todo|" + "|".join(instalador.NOMBRES))
+        si = lambda texto: leer(texto).strip().lower() in ("si", "sí", "s")
+        if instalador.instalar(self.cfg(), nombre, si) and nombre in ("todo", "agente", "ffmpeg"):
+            consola().print("[suave]Si acabas de instalar algo, reinicia el agente (q y vuelve a abrirlo).[/]")
+
+    def cfg(self) -> dict:
+        return self.e.cfg
 
 
 # =====================================================================
-#  Bucle interactivo
-# =====================================================================
-def _barra(escucha, cola, abierta):
+def _barra(escucha, cola, abierta, escrito: str = ""):
     """Barra de estado en vivo bajo el prompt."""
     from prompt_toolkit.formatted_text import HTML
     est = escucha.estado()
@@ -638,35 +615,70 @@ def _barra(escucha, cola, abierta):
     n = cola()
     if n:
         texto += f"  {giro[paso % len(giro)]} procesando {n}"
+    consejo = ayuda.pista(escrito)
+    if consejo:
+        texto += f"\n {html.escape(consejo)}"
     return HTML(texto)
+
+
+def _teclas():
+    """Enter sobre "/pala" completa el comando; si necesita datos, espera a que se escriban."""
+    from prompt_toolkit.filters import Condition
+    from prompt_toolkit.application import get_app
+    from prompt_toolkit.key_binding import KeyBindings
+
+    teclas = KeyBindings()
+
+    @Condition
+    def a_medias() -> bool:
+        texto = get_app().current_buffer.text
+        return texto.startswith("/") and len(texto) > 1 and " " not in texto
+
+    @teclas.add("enter", filter=a_medias)
+    def _(evento):
+        bufer = evento.current_buffer
+        menu = bufer.complete_state
+        if menu and menu.current_completion:  # elegido con las flechas
+            nombre = menu.current_completion.text
+        else:
+            nombre, candidatas = ayuda.resolver(bufer.text[1:])
+            nombre = nombre or next(iter(candidatas), None)
+        if not nombre:
+            return bufer.validate_and_handle()
+        bufer.text = f"/{nombre}" + (" " if nombre in ayuda.PIDEN_DATOS else "")
+        bufer.cursor_position = len(bufer.text)
+        if nombre not in ayuda.PIDEN_DATOS:
+            bufer.validate_and_handle()
+
+    return teclas
 
 
 def bucle(comandos: Comandos, cola, abierta) -> None:
     """Lee comandos hasta 'q'. Con terminal real: autocompletado, historial y barra en vivo."""
-    comandos.cmd_ayuda([])
+    ayuda.inicio(abierta())
     if not interactiva():
         while comandos.ejecutar(leer("> ")):
             pass
         return
 
     from prompt_toolkit import PromptSession
-    from prompt_toolkit.completion import NestedCompleter
     from prompt_toolkit.formatted_text import HTML
     from prompt_toolkit.patch_stdout import patch_stdout
     from prompt_toolkit.styles import Style
 
-    nombres = {c: None for _, c, _, _ in AYUDA}
-    nombres.update({"ia": dict.fromkeys(PRESETS_IA), "base": dict.fromkeys(("guardar", "restaurar", "copia", "importar")),
-                    "usar": dict.fromkeys(("mic", "salida")), "probar": dict.fromkeys(("mic", "salida")),
-                    "c": dict.fromkeys(("reunion", "clase"))})
     import consola as estilo
 
     # prompt_toolkit dibuja en la terminal real: el coloreado se quita ANTES de crearlo,
     # o retendría lo que se teclea hasta el siguiente salto de línea
     originales = sys.stdout, sys.stderr
     sys.stdout, sys.stderr = (getattr(f, "destino", f) for f in originales)
-    sesion = PromptSession(completer=NestedCompleter.from_nested_dict(nombres), complete_while_typing=False,
-                           style=Style.from_dict({"bottom-toolbar": "noreverse bg:#242320 #ede9e1"}))
+    sesion = PromptSession(completer=ayuda.Completador(), complete_while_typing=True, key_bindings=_teclas(),
+                           reserve_space_for_menu=8,
+                           style=Style.from_dict({"bottom-toolbar": "noreverse bg:#242320 #ede9e1",
+                                                  "completion-menu.completion": "bg:#242320 #ede9e1",
+                                                  "completion-menu.completion.current": "bg:#ff6b5e #000000",
+                                                  "completion-menu.meta.completion": "bg:#302e2a #8c8880",
+                                                  "completion-menu.meta.completion.current": "bg:#2ec4b0 #000000"}))
     with patch_stdout(raw=True):  # los logs salen encima del prompt sin romperlo
         sys.stdout, sys.stderr = estilo.SalidaColor(sys.stdout), estilo.SalidaColor(sys.stderr)
         try:
@@ -674,7 +686,7 @@ def bucle(comandos: Comandos, cola, abierta) -> None:
             while seguir:
                 try:
                     linea = sesion.prompt(HTML(f'<style fg="{CORAL}">●</style> <b>escucha</b> › '),
-                                          bottom_toolbar=lambda: _barra(comandos.e, cola, abierta),
+                                          bottom_toolbar=lambda: _barra(comandos.e, cola, abierta, sesion.default_buffer.text),
                                           refresh_interval=0.25)
                 except KeyboardInterrupt:
                     consola().print("[suave]Para salir escribe q[/]")
