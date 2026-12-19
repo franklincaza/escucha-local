@@ -34,6 +34,7 @@ Ollama (host :11434) ← backend vía host.docker.internal
 | `agente/captura.py` | `FuenteAudio` (búfer circular, relleno de silencio por reloj, reapertura), `VigilanteDispositivos`, backend PyAudioWPatch / soundcard, `GrabadorPantalla` (ffmpeg gdigrab), mezcla |
 | `nucleo/config.py` | `cargar_config`, `leer_sesion`, `guardar_sesion` (escritura atómica), `marcar_estado` |
 | `nucleo/procesar.py` | transcripción (faster-whisper local o API), diarización (pyannote), quitar eco, unir, salidas .md/.srt/.json |
+| `nucleo/teams.py` | importa transcripciones de Teams (`.vtt`/`.docx`) como sesiones sin audio (`fuente = "teams"`); `agente/subida.py` lee el multipart (Python 3.13 no tiene `cgi`) |
 | `nucleo/boveda.py`, `agente/api_boveda.py` | historial portátil cifrado (`.escucha`, SQLCipher); la contraseña solo en memoria; nunca sobrescribe sesiones locales; sin base abierta el agente no captura (`Escucha.activar`) y `/api/*` responde 423 |
 | `nucleo/ia.py` | prompts `reunion`/`clase`, proveedores `ninguno` / `openai_compatible` / `anthropic`, resumen por bloques |
 | `backend/api.py` | FastAPI: sesiones, detalle, archivos, procesar, renombrar, editar, borrar, importar |
@@ -65,6 +66,8 @@ No hay suite formal todavía (es una tarea pendiente). Mientras tanto:
 - Lógica de captura sin hardware: simula `pyaudiowpatch` con un módulo falso en `PYTHONPATH` y fuerza `captura._usar_pyaudio = lambda: True`. Así se validaron el cruce de dispositivos, los canales de la webcam y el rescate.
 - Backend sin Whisper real: un `faster_whisper.py` falso en `PYTHONPATH` y `fastapi.testclient.TestClient(backend.api.app)`.
 - Frontend: `npm run build` debe pasar sin errores de TypeScript.
+
+Pruebas de la importación de Teams: `.venv\Scripts\python -m unittest discover tests`.
 
 ## Problemas ya resueltos (no reintroducir)
 - **PortAudio no es thread-safe al iniciar:** una sola instancia `_pa()` y `_PA_LOCK` para enumerar/abrir/cerrar. Sin eso los dispositivos se cruzaban (el mic abría la salida NVIDIA) y había `access violation`.
