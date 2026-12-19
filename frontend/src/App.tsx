@@ -5,6 +5,7 @@ import { Configuracion } from "./componentes/Configuracion";
 import { DetalleSesion } from "./componentes/DetalleSesion";
 import { Grabadora } from "./componentes/Grabadora";
 import { ListaSesiones } from "./componentes/ListaSesiones";
+import { BotonTema, Logo } from "./tema";
 
 /** No se monta nada de la app hasta que la base de datos esté abierta. */
 export function App() {
@@ -21,7 +22,8 @@ export function App() {
   if (bov === "sin-agente") {
     return (
       <div className="cfg-pagina">
-        <img className="logo-portada" src="/logo.svg" alt="Escucha Local" />
+        <BotonTema className="btn tema-flotante" />
+        <Logo className="logo-portada" alt="Escucha Local" />
         <div className="banda error">
           Abre <code>iniciar_todo.bat</code> y entra por <a href="http://127.0.0.1:8765">http://127.0.0.1:8765</a>.
         </div>
@@ -76,7 +78,7 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
     <div className="app">
       <header className="barra">
         <div className="marca">
-          <img className="logo" src="/logo.svg" alt="" />
+          <Logo className="logo" />
           Escucha Local
           <small>solo para ti · nada sale de tu PC</small>
         </div>
@@ -88,6 +90,7 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
             Configuración
           </button>
           <button onClick={alBloquear}>Bloquear</button>
+          <BotonTema />
         </nav>
       </header>
 
@@ -114,7 +117,7 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
               <DetalleSesion key={sel} id={sel} alCambiar={recargar} />
             ) : (
               <main className="detalle bienvenida">
-                <img className="logo-bienvenida" src="/logo.svg" alt="" />
+                <Logo className="logo-bienvenida" />
                 <h2>¿Tu jefe ya empezó a dar indicaciones?</h2>
                 <p>
                   Pulsa <strong>Rescatar últimos</strong>: se guarda lo que ya se dijo y la grabación sigue. Al

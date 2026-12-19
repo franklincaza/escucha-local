@@ -6,6 +6,7 @@
   --texto: #1a1915;
   --suave: #716f6a;
   --acento: #dc3545;
+  color-scheme: light;
   --acento-2: #6d5ef8;
   --ok: #2a7d4f;
   --aviso: #b96c08;
@@ -19,17 +20,20 @@
   font-size: 15px;
   line-height: 1.5;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-tema="oscuro"] {
+    color-scheme: dark; /* desplegables, casillas y reproductor nativos en oscuro */
+    --acento: #ff5a68;
+    --acento-2: #8f83ff;
+    --ok: #4cc98a;
+    --aviso: #e0a040;
     --fondo: #1a1917;
     --panel: #242320;
     --sidebar: #1f1e1c;
     --borde: #302e2a;
     --texto: #ede9e1;
-    --suave: #8c8880;
+    --suave: #9c988f;
     --sombra: none;
     --sombra-menu: 0 8px 32px rgb(0 0 0 / 40%), 0 2px 8px rgb(0 0 0 / 24%);
-  }
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -53,6 +57,9 @@ kbd { border: 1px solid var(--borde); border-bottom-width: 2px; border-radius: 4
 .logo { width: 34px; height: 34px; margin: -4px 0; flex: none; }
 .logo-portada { display: block; width: 112px; height: 112px; margin: 0 auto 16px; justify-self: center; }
 .logo-bienvenida { display: block; width: 88px; height: 88px; margin-bottom: 8px; }
+.logo-oscuro, :root[data-tema="oscuro"] .logo-claro { display: none !important; }
+:root[data-tema="oscuro"] .logo-oscuro { display: block !important; }
+.tema-flotante { position: fixed; top: 12px; right: 16px; }
 .nav-app { margin-left: auto; display: flex; gap: 2px; }
 .nav-app button {
   border: none; background: none; color: var(--suave); font: inherit; font-size: 13.5px;
@@ -137,9 +144,7 @@ select:focus, input:focus {
   transition: background 0.1s;
 }
 .item:hover { background: rgb(0 0 0 / 4%); }
-@media (prefers-color-scheme: dark) {
-  .item:hover { background: rgb(255 255 255 / 5%); }
-}
+:root[data-tema="oscuro"] .item:hover { background: rgb(255 255 255 / 5%); }
 .item.sel { background: var(--panel); box-shadow: inset 3px 0 0 var(--acento-2), var(--sombra); }
 .item .titulo { font-weight: 580; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -0.01em; }
 .item .meta { font-size: 12px; color: var(--suave); display: flex; justify-content: space-between; gap: 8px; }

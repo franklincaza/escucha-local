@@ -30,6 +30,21 @@
 
 ---
 
+## Consola
+
+`iniciar_todo.bat` abre una consola con el logo, logs a color y una barra de estado en vivo. Todo lo de la web se puede hacer desde ahí; escribe `ayuda` para ver la lista y usa Tab para completar.
+
+| Para | Comandos |
+|---|---|
+| Abrir o bloquear tu base | `desbloquear`, `crear-base`, `bloquear`, `base` |
+| Grabar | `r`, `r5`, `n`, `s`, `c`, `e` |
+| Sesiones | `sesiones`, `ver`, `transcripcion`, `preguntar`, `renombrar`, `titulo`, `exportar`, `importar`, `borrar` |
+| Ajustes | `config`, `ia`, `dispositivos`, `usar`, `probar` |
+
+El tema de la web (automático, claro u oscuro) se cambia con el botón de la cabecera.
+
+---
+
 ## Capturas de pantalla
 
 **Pantalla principal — grabando en segundo plano, lista de sesiones y controles:**
