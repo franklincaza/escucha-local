@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type EstadoBoveda, type Sesion } from "./api";
 import { Desbloqueo } from "./componentes/Desbloqueo";
 import { Configuracion } from "./componentes/Configuracion";
+import { MarcoAcceso } from "./componentes/MarcoAcceso";
 import { DetalleSesion } from "./componentes/DetalleSesion";
 import { Grabadora } from "./componentes/Grabadora";
 import { ListaSesiones } from "./componentes/ListaSesiones";
@@ -21,13 +22,13 @@ export function App() {
   if (!bov) return null;
   if (bov === "sin-agente") {
     return (
-      <div className="cfg-pagina">
-        <BotonTema className="btn tema-flotante" />
-        <Logo className="logo-portada" alt="Escucha Local" />
-        <div className="banda error">
-          Abre <code>iniciar_todo.bat</code> y entra por <a href="http://127.0.0.1:8765">http://127.0.0.1:8765</a>.
+      <MarcoAcceso titulo="El agente está apagado" subtitulo="Enciéndelo para entrar a Escucha Local.">
+        <div className="banda error acceso-error">
+          <span>
+            Abre <code>iniciar_todo.bat</code> y entra por <a href="http://127.0.0.1:8765">http://127.0.0.1:8765</a>.
+          </span>
         </div>
-      </div>
+      </MarcoAcceso>
     );
   }
   if (!bov.abierta) return <Desbloqueo inicial={bov} alAbrir={revisar} />;
@@ -111,8 +112,11 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
             </div>
           )}
 
-          <div className="cuerpo">
+          <div className={`cuerpo ${sel ? "con-detalle" : ""}`}>
             <ListaSesiones sesiones={sesiones} seleccion={sel} alElegir={setSel} alCambiar={recargar} />
+            {sel && (
+              <button className="btn volver" onClick={() => setSel(null)}>← Sesiones</button>
+            )}
             {sel ? (
               <DetalleSesion key={sel} id={sel} alCambiar={recargar} />
             ) : (
