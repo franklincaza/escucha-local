@@ -6,16 +6,13 @@ const tamano = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 
 export function Boveda() {
   const [est, setEst] = useState<EstadoBoveda | null>(null);
   const [disponible, setDisponible] = useState(true);
-  const [ruta, setRuta] = useState("");
-  const [clave, setClave] = useState("");
-  const [repetida, setRepetida] = useState("");
   const [claveImportar, setClaveImportar] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [msg, setMsg] = useState<{ texto: string; error?: boolean } | null>(null);
 
   useEffect(() => {
     api.boveda.estado()
-      .then(e => { setEst(e); setRuta(e.ruta); })
+      .then(setEst)
       .catch(() => setDisponible(false));
   }, []);
 
@@ -33,20 +30,6 @@ export function Boveda() {
       setOcupado(false);
     }
   };
-
-  const usar = (accion: "crear" | "abrir") => hacer(async () => {
-    if (accion === "crear" && clave !== repetida) throw new Error("Las dos contraseñas no coinciden.");
-    const e = await api.boveda.usar(accion, ruta, clave);
-    setRuta(e.ruta);
-    setClave("");
-    setRepetida("");
-    return accion === "crear" ? "Base creada. Guarda la contraseña: no se puede recuperar." : "Base abierta.";
-  });
-
-  const examinar = (modo: "crear" | "abrir") => hacer(async () => {
-    const r = await api.boveda.elegir(modo);
-    if (r.ruta) setRuta(r.ruta);
-  });
 
   const importar = (archivo: File) => hacer(async () => {
     if (!claveImportar) throw new Error("Escribe primero la contraseña de la base que vas a importar.");
@@ -93,7 +76,7 @@ export function Boveda() {
             <a className="btn" href="/api/boveda/descargar" download>Descargar copia</a>
             <button className="btn" disabled={ocupado} onClick={() => hacer(async () => {
               await api.boveda.accion("cerrar");
-            })}>Cerrar</button>
+            })}>Bloquear / cambiar de base</button>
           </div>
           {est.sesiones.length > 0 && (
             <div className="cfg-disp-lista">
@@ -107,31 +90,7 @@ export function Boveda() {
           )}
         </>
       ) : (
-        <>
-          <label className="cfg-campo">
-            Ubicación del archivo
-            <input value={ruta} onChange={e => setRuta(e.target.value)} placeholder="D:\Respaldos\historial.escucha" />
-          </label>
-          <div className="cfg-disp-acciones">
-            <button className="btn" disabled={ocupado} onClick={() => examinar("abrir")}>Buscar existente…</button>
-            <button className="btn" disabled={ocupado} onClick={() => examinar("crear")}>Elegir dónde crearla…</button>
-          </div>
-          <div className="cfg-fila">
-            <label className="cfg-campo">
-              Contraseña maestra
-              <input type="password" value={clave} onChange={e => setClave(e.target.value)} />
-              <small>Mínimo 8 caracteres. Si la olvidas, el historial no se puede recuperar.</small>
-            </label>
-            <label className="cfg-campo">
-              Repetir (solo para crear)
-              <input type="password" value={repetida} onChange={e => setRepetida(e.target.value)} />
-            </label>
-          </div>
-          <div className="cfg-disp-acciones">
-            <button className="btn primario" disabled={ocupado || !ruta || !clave} onClick={() => usar("abrir")}>Abrir</button>
-            <button className="btn" disabled={ocupado || !ruta || !clave} onClick={() => usar("crear")}>Crear nueva</button>
-          </div>
-        </>
+        <p className="ayuda">Bloqueada.</p>
       )}
 
       <h3>Importar desde otro archivo</h3>

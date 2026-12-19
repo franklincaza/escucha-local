@@ -375,11 +375,12 @@ Puedes usar, copiar, modificar y distribuir este software libremente, incluso pa
 
 ## Llevar el historial a otra máquina
 
-En **Configuración → Base de datos** (http://127.0.0.1:8765):
+Al abrir la app (http://127.0.0.1:8765) se pide la base de datos, como en KeePass: **sin base abierta no se graba ni se muestra nada**.
 
-1. Crea una base `.escucha` con una contraseña maestra. Las conversaciones (texto, audio y video) se guardan solas mientras esté abierta.
-2. Copia el archivo (o usa **Descargar copia**) a la otra máquina.
-3. Allí, **Abrir** y **Restaurar en este PC**; o **Importar desde otro archivo**.
+1. La primera vez, crea una base `.escucha` con una contraseña maestra. Las conversaciones se guardan solas en ella.
+2. Copia el archivo (o usa **Configuración → Descargar copia**) a la otra máquina.
+3. Allí, indica su ubicación y la contraseña: el historial se restaura al abrir.
 
+Al borrar una conversación también se borra de la base.
 La contraseña no se guarda en disco ni se puede recuperar, y hay que escribirla cada vez que se reinicia el agente.
 La carpeta `grabaciones/` local no va cifrada.

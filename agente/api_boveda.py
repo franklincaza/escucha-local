@@ -25,8 +25,9 @@ sys.stdout.buffer.write((f(parent=r, title='Base de datos de Escucha Local', def
 
 
 class Boveda:
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, escucha):
         self.cfg = cfg
+        self.escucha = escucha  # solo captura mientras la base esté abierta
         self.base = cfg["general"]["carpeta_salida"]
         self.clave: str | None = None
         self.ultimo = ""  # resultado del último guardado, para la interfaz
@@ -37,10 +38,13 @@ class Boveda:
         r = (self.cfg.get("boveda", {}).get("ruta") or "").strip()
         return os.path.normpath(os.path.join(RAIZ, os.path.expanduser(r))) if r else ""
 
+    def abierta(self) -> bool:
+        return self.clave is not None and os.path.isfile(self.ruta())
+
     def estado(self) -> dict:
         ruta = self.ruta()
         existe = bool(ruta) and os.path.isfile(ruta)
-        abierta = existe and self.clave is not None
+        abierta = self.abierta()
         sesiones = boveda.listar(ruta, self.clave) if abierta else []
         for s in sesiones:
             s["local"] = os.path.isdir(os.path.join(self.base, s["id"]))
@@ -71,10 +75,22 @@ class Boveda:
         self._recordar(completa)
         self.clave = clave
         self.ultimo = ""
+        boveda.restaurar(completa, clave, self.base)  # como KeePass: al abrir, todo está ahí
+        self.escucha.activar()
         self._despertar.set()
 
+    def cerrar(self):
+        """Bloquear: detiene la captura, guarda lo pendiente y olvida la contraseña."""
+        self.escucha.desactivar()
+        if self.abierta():
+            self.guardar()
+        self.clave = None
+
+    def borrar(self, sid: str):
+        boveda.borrar(self.ruta(), self._abierta(), sid)
+
     def _abierta(self) -> str:
-        if self.clave is None:
+        if not self.abierta():
             raise boveda.ErrorBoveda("Primero abre la base de datos con tu contraseña.")
         return self.clave
 
@@ -88,7 +104,7 @@ class Boveda:
         while True:
             self._despertar.wait(CADA_SEG)
             self._despertar.clear()
-            if self.clave is None:
+            if not self.abierta():
                 continue
             try:
                 self.guardar()
@@ -98,6 +114,7 @@ class Boveda:
 
     def importar(self, temporal: str, clave: str) -> int:
         """Trae las sesiones de otro archivo .escucha; las locales no se tocan."""
+        self._abierta()
         boveda.comprobar(temporal, clave)
         n = boveda.restaurar(temporal, clave, self.base)
         self._despertar.set()
@@ -117,6 +134,9 @@ class Boveda:
         try:
             if metodo == "GET" and accion == "":
                 return h._json(200, self.estado())
+            if metodo == "GET" and accion == "bloqueo":  # consulta ligera, sin descifrar
+                return h._json(200, {"abierta": self.abierta(), "existe": os.path.isfile(self.ruta()),
+                                     "ruta": self.ruta()})
             if metodo == "GET" and accion == "descargar":
                 return self._descargar(h)
             if metodo == "POST" and accion == "importar":
@@ -129,7 +149,7 @@ class Boveda:
                 if accion in ("crear", "abrir"):
                     self.usar(str(b.get("ruta", "")), str(b.get("clave", "")), accion == "crear")
                 elif accion == "cerrar":
-                    self.clave = None
+                    self.cerrar()
                 elif accion == "guardar":
                     extra["cuantas"] = self.guardar()
                 elif accion == "restaurar":
@@ -170,6 +190,7 @@ class Boveda:
         falta = int(h.headers.get("Content-Length") or 0)
         temporal = os.path.join(RAIZ, "tmp", f"importada_{threading.get_ident()}{boveda.EXTENSION}")
         try:
+            self._abierta()
             with open(temporal, "wb") as f:
                 while falta > 0 and (bloque := h.rfile.read(min(falta, boveda.TROZO))):
                     f.write(bloque)

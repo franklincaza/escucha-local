@@ -90,19 +90,19 @@ def _archivos_de(carpeta: str) -> list[tuple[str, int, float]]:
 
 
 def guardar(ruta: str, clave: str, base: str) -> int:
-    """Copia a la bóveda las sesiones nuevas o modificadas. Nunca borra sesiones de ella."""
+    """Copia a la bóveda las sesiones nuevas o modificadas. No borra las que falten en este PC."""
     guardadas = 0
-    for sid in sorted(os.listdir(base)):
-        carpeta = os.path.join(base, sid)
-        if not _SID_OK.match(sid) or not os.path.isfile(os.path.join(carpeta, "sesion.json")):
-            continue
-        try:
-            meta = leer_sesion(carpeta)
-            if meta.get("estado") == "procesando":
+    with _abrir(ruta, clave) as con:
+        for sid in sorted(os.listdir(base)):
+            carpeta = os.path.join(base, sid)
+            if not _SID_OK.match(sid) or not os.path.isfile(os.path.join(carpeta, "sesion.json")):
                 continue
-            archivos = _archivos_de(carpeta)
-            huella = json.dumps([[n, t, int(m)] for n, t, m in archivos])
-            with _abrir(ruta, clave) as con:
+            try:
+                meta = leer_sesion(carpeta)
+                if meta.get("estado") == "procesando":
+                    continue
+                archivos = _archivos_de(carpeta)
+                huella = json.dumps([[n, t, int(m)] for n, t, m in archivos])
                 previa = con.execute("SELECT huella FROM sesiones WHERE id=?", (sid,)).fetchone()
                 if previa and previa[0] == huella:
                     continue
@@ -119,10 +119,17 @@ def guardar(ruta: str, clave: str, base: str) -> int:
                     con.execute("INSERT OR REPLACE INTO sesiones VALUES (?,?,?,?,?,?,?)",
                                 (sid, meta.get("titulo") or sid, meta.get("modo"), meta.get("inicio"),
                                  meta.get("duracion"), huella, time.time()))
-            guardadas += 1
-        except OSError as e:  # archivo en uso o recién movido: se reintenta en la próxima pasada
-            print(f"[aviso] No pude guardar {sid} en la bóveda: {e}")
+                guardadas += 1
+            except OSError as e:  # archivo en uso o recién movido: se reintenta en la próxima pasada
+                print(f"[aviso] No pude guardar {sid} en la bóveda: {e}")
     return guardadas
+
+
+def borrar(ruta: str, clave: str, sid: str) -> None:
+    """Quita una sesión de la bóveda (al borrarla en la app)."""
+    with _abrir(ruta, clave) as con, con:
+        for tabla, columna in (("trozos", "sesion"), ("archivos", "sesion"), ("sesiones", "id")):
+            con.execute(f"DELETE FROM {tabla} WHERE {columna}=?", (sid,))
 
 
 def _nombre_seguro(nombre: str) -> bool:

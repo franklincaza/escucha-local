@@ -131,6 +131,7 @@ export const api = {
     fetch("/api/config", jsonPost(cambios)).then(json<{ ok: boolean }>),
   boveda: {
     estado: () => fetch("/api/boveda").then(json<EstadoBoveda>),
+    bloqueo: () => fetch("/api/boveda/bloqueo").then(json<EstadoBoveda>),
     usar: (accion: "crear" | "abrir", ruta: string, clave: string) =>
       fetch(`/api/boveda/${accion}`, jsonPost({ ruta, clave })).then(jsonError<EstadoBoveda>),
     accion: (accion: "guardar" | "restaurar" | "cerrar") =>
