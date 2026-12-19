@@ -31,7 +31,7 @@ Ollama (host :11434) ← backend vía host.docker.internal
 | Ruta | Qué es |
 |---|---|
 | `agente/agente.py` | CLI (`escuchar`, `probar`, `procesar`, `importar`, `renombrar`, `dispositivos`) + clase `Escucha` + API HTTP local |
-| `agente/captura.py` | `FuenteAudio` (búfer circular, relleno de silencio por reloj), backend PyAudioWPatch / soundcard, `GrabadorPantalla` (ffmpeg gdigrab), mezcla |
+| `agente/captura.py` | `FuenteAudio` (búfer circular, relleno de silencio por reloj, reapertura), `VigilanteDispositivos`, backend PyAudioWPatch / soundcard, `GrabadorPantalla` (ffmpeg gdigrab), mezcla |
 | `nucleo/config.py` | `cargar_config`, `leer_sesion`, `guardar_sesion` (escritura atómica), `marcar_estado` |
 | `nucleo/procesar.py` | transcripción (faster-whisper local o API), diarización (pyannote), quitar eco, unir, salidas .md/.srt/.json |
 | `nucleo/ia.py` | prompts `reunion`/`clase`, proveedores `ninguno` / `openai_compatible` / `anthropic`, resumen por bloques |
@@ -69,6 +69,7 @@ No hay suite formal todavía (es una tarea pendiente). Mientras tanto:
 - **PortAudio no es thread-safe al iniciar:** una sola instancia `_pa()` y `_PA_LOCK` para enumerar/abrir/cerrar. Sin eso los dispositivos se cruzaban (el mic abría la salida NVIDIA) y había `access violation`.
 - **Webcam "Invalid number of channels":** `_StreamPA.__enter__` prueba combinaciones de canales y frecuencias.
 - **El loopback de WASAPI no entrega datos en silencio:** `FuenteAudio.run` rellena con ceros según el reloj; `Escucha.disponible()` usa **max**, no min (con min, rescatar devolvía 0 s).
+- **Bluetooth / dispositivos que cambian:** PortAudio solo ve los que existían al iniciarse; `VigilanteDispositivos` detecta cambios y llama a `reiniciar_audio()`. Los flujos van en modo callback: una lectura bloqueante impediría cerrarlos. `soundcard` se importa antes de inicializar COM en el hilo.
 - **PyAV cambió su API** (`metadata_errors`): a Whisper se le pasa el audio como `np.ndarray` (`leer_wav`), nunca la ruta.
 - **Disco C: lleno:** modelos en `modelos/` (`HF_HOME`), temporales en `tmp/`, pip con `--no-cache-dir`. No descargues nada a `~/.cache`.
 - La GPU (cuda) puede fallar por falta de cuBLAS/cuDNN: `_whisper_local` cae a CPU solo.
@@ -76,7 +77,7 @@ No hay suite formal todavía (es una tarea pendiente). Mientras tanto:
 
 ## Entorno del usuario
 - Windows, Python 3.13 en `C:\Python313`, proyecto en `D:\App.Proyectos\EscuchaLocal`. **C: casi sin espacio**: todo lo pesado va en D:.
-- Mic: `Micrófono (GENERAL WEBCAM)` (solo acepta mono). Salidas: `DigitalOutput (NVIDIA…)` (predeterminada), `Speaker (Realtek)`, `Auriculares (Lenovo Services E09)` (las que más usa). `parlantes = "todos"` graba todas y las mezcla.
+- Mic: `Micrófono (GENERAL WEBCAM)` (solo acepta mono). Salidas: `DigitalOutput (NVIDIA…)` (predeterminada), `Speaker (Realtek)`, `Auriculares (Lenovo Services E09)` (las que más usa). `parlantes = "todos"` graba todas y las mezcla en una sola pista; si se elige una salida concreta, también se graba la predeterminada.
 - Tiene Ollama instalado (`[ia] proveedor = "openai_compatible"`, `modelo = ""` = el primero instalado).
 
 ## Convenciones
