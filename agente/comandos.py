@@ -162,8 +162,23 @@ class _Multiparte:
         return salida
 
 
+def interactiva() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def leer_clave(texto: str) -> str:
+    """Contraseña con asteriscos, para que se vea que se está escribiendo."""
+    if not interactiva():
+        return getpass.getpass(texto)
+    from prompt_toolkit import prompt
+    return prompt(texto, is_password=True)
+
+
 def leer(texto: str) -> str:
-    """input() con el texto visible: el coloreado de logs retiene las líneas sin salto."""
+    """Pide un dato con el texto visible (el coloreado de logs retiene las líneas sin salto)."""
+    if interactiva():
+        from prompt_toolkit import prompt
+        return prompt(texto)
     c = consola()
     c.print(f"[acento]{seguro(texto)}[/]", end="")
     c.file.flush()
@@ -441,8 +456,8 @@ class Comandos:
         if not ruta:
             raise ErrorComando("Indica el archivo: desbloquear D:\\Respaldos\\historial.escucha")
         consola().print(f"[suave]Base: {seguro(ruta)}[/]")
-        clave = getpass.getpass("Contraseña maestra: ")
-        if crear and getpass.getpass("Repítela: ") != clave:
+        clave = leer_clave("Contraseña maestra: ")
+        if crear and leer_clave("Repítela: ") != clave:
             raise ErrorComando("Las dos contraseñas no coinciden.")
         self.api("POST", f"/api/boveda/{'crear' if crear else 'abrir'}", {"ruta": ruta, "clave": clave})
         self.ok("Base abierta. Capturando en segundo plano.")
@@ -490,7 +505,7 @@ class Comandos:
         self.ok(f"Copia guardada en {destino}")
 
     def _importar_base(self, ruta: str):
-        clave = getpass.getpass("Contraseña de ese archivo: ")
+        clave = leer_clave("Contraseña de ese archivo: ")
         with open(ruta, "rb") as f, consola().status("Importando…", spinner_style=CORAL):
             r = self.api("POST", "/api/boveda/importar", data=f, timeout=3600, headers={
                 "Content-Type": "application/octet-stream", "X-Clave": urllib.parse.quote(clave)})
@@ -629,7 +644,7 @@ def _barra(escucha, cola, abierta):
 def bucle(comandos: Comandos, cola, abierta) -> None:
     """Lee comandos hasta 'q'. Con terminal real: autocompletado, historial y barra en vivo."""
     comandos.cmd_ayuda([])
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if not interactiva():
         while comandos.ejecutar(leer("> ")):
             pass
         return
@@ -644,12 +659,14 @@ def bucle(comandos: Comandos, cola, abierta) -> None:
     nombres.update({"ia": dict.fromkeys(PRESETS_IA), "base": dict.fromkeys(("guardar", "restaurar", "copia", "importar")),
                     "usar": dict.fromkeys(("mic", "salida")), "probar": dict.fromkeys(("mic", "salida")),
                     "c": dict.fromkeys(("reunion", "clase"))})
-    sesion = PromptSession(completer=NestedCompleter.from_nested_dict(nombres), complete_while_typing=False,
-                           style=Style.from_dict({"bottom-toolbar": "noreverse bg:#242320 #ede9e1"}))
     import consola as estilo
 
+    # prompt_toolkit dibuja en la terminal real: el coloreado se quita ANTES de crearlo,
+    # o retendría lo que se teclea hasta el siguiente salto de línea
     originales = sys.stdout, sys.stderr
-    sys.stdout, sys.stderr = (getattr(f, "destino", f) for f in originales)  # sin colorear dos veces
+    sys.stdout, sys.stderr = (getattr(f, "destino", f) for f in originales)
+    sesion = PromptSession(completer=NestedCompleter.from_nested_dict(nombres), complete_while_typing=False,
+                           style=Style.from_dict({"bottom-toolbar": "noreverse bg:#242320 #ede9e1"}))
     with patch_stdout(raw=True):  # los logs salen encima del prompt sin romperlo
         sys.stdout, sys.stderr = estilo.SalidaColor(sys.stdout), estilo.SalidaColor(sys.stderr)
         try:

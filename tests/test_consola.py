@@ -103,6 +103,25 @@ class ConsolaTest(unittest.TestCase):
         self.assertIn("Bloqueado", self.correr("bloquear"))
         self.assertFalse(self.e.activa)
 
+    def test_prompt_en_la_terminal_real(self):
+        """Regresión: si prompt_toolkit escribe a través del coloreado, no se ve lo tecleado."""
+        vistos = []
+
+        class Sesion:
+            def __init__(self, **kw):
+                vistos.append(sys.stdout)
+
+            def prompt(self, *a, **kw):
+                raise EOFError
+
+        envuelta = consola.SalidaColor(io.StringIO())
+        with mock.patch.object(sys, "stdout", envuelta), mock.patch.object(comandos, "interactiva", lambda: True), \
+                mock.patch("prompt_toolkit.PromptSession", Sesion), \
+                mock.patch("prompt_toolkit.patch_stdout.patch_stdout"):
+            comandos.bucle(self.c, cola=lambda: 0, abierta=lambda: False)
+            self.assertIs(sys.stdout, envuelta)
+        self.assertIs(vistos[0], envuelta.destino)
+
     def test_logs_y_logo(self):
         self.assertIn("▲ cuidado", consola.pintar("[aviso] cuidado", "10:00:00").plain)
         self.assertIn("▀", consola.logo().plain)
