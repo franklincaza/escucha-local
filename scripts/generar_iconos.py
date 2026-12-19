@@ -41,6 +41,16 @@ SIMPLE = {
 }
 
 
+# Para la consola: con tan pocos "píxeles" la flecha necesita aire a su alrededor
+CONSOLA = {
+    "grosor": 24, "punto": 50,
+    "marcas": [(a, 122 if i % 2 == 0 else 134, 184, VERDE if a in (60, 120, 210, 255) else TINTA)
+               for i, a in enumerate((0, 30, 60, 90, 120, 150, 180, 210, 240, 255, 270))],
+    "arco": [(200, 46), (160, 40), (122, 54), (92, 86)],
+    "punta": [(90, 36), (84, 94), (142, 98)],
+}
+
+
 def _polar(angulo: float, radio: float) -> tuple[float, float]:
     a = math.radians(angulo)
     return 200 + radio * math.sin(a), 200 - radio * math.cos(a)
@@ -103,9 +113,34 @@ def png(d: dict, lado: int) -> Image.Image:
     return img.resize((lado, lado), Image.LANCZOS)
 
 
+def terminal(lado: int = 36) -> str:
+    """Matriz del logo para la consola: t = tinta, v = verde, c = coral, . = vacío."""
+    img = png(CONSOLA, lado)
+    colores = {"t": TINTA, "v": VERDE, "c": CORAL}
+    rgb = {k: tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) for k, h in colores.items()}
+
+    def letra(p: tuple) -> str:
+        if p[3] < 110:
+            return "."
+        return min(rgb, key=lambda k: sum((a - b) ** 2 for a, b in zip(p, rgb[k])))
+
+    filas = ["".join(letra(img.getpixel((x, y))) for x in range(lado)) for y in range(lado)]
+    filas = [f for f in filas if f.strip(".")]
+    return "\n".join(filas + ["." * lado] * (len(filas) % 2)) + "\n"
+
+
+def fijo(svg_auto: str, tinta: str) -> str:
+    """Variante con un color fijo: la interfaz elige el tema, no el sistema."""
+    ini, fin = svg_auto.index("<style>"), svg_auto.index("</style>") + len("</style>")
+    return svg_auto[:ini] + f"<style>.t{{stroke:{tinta}}}</style>" + svg_auto[fin:]
+
+
 def main() -> None:
     PUBLICO.mkdir(parents=True, exist_ok=True)
     (PUBLICO / "logo.svg").write_text(svg(COMPLETO), encoding="utf-8")
+    (PUBLICO / "logo-claro.svg").write_text(fijo(svg(COMPLETO), TINTA), encoding="utf-8")
+    (PUBLICO / "logo-oscuro.svg").write_text(fijo(svg(COMPLETO), TINTA_OSCURO), encoding="utf-8")
+    (PUBLICO.parent.parent / "agente" / "logo.txt").write_text(terminal(), encoding="utf-8")
     (PUBLICO / "favicon.svg").write_text(svg(SIMPLE), encoding="utf-8")
 
     for lado in (192, 512):

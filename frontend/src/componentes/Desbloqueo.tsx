@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type EstadoBoveda } from "../api";
+import { BotonTema, Logo } from "../tema";
 
 /** Pantalla inicial, como KeePass: confirmar la ubicación de la base y escribir la contraseña. */
 export function Desbloqueo({ inicial, alAbrir }: { inicial: EstadoBoveda; alAbrir: () => void }) {
@@ -38,8 +39,9 @@ export function Desbloqueo({ inicial, alAbrir }: { inicial: EstadoBoveda; alAbri
 
   return (
     <div className="cfg-pagina">
+      <BotonTema className="btn tema-flotante" />
       <form className="cfg-sec" style={{ maxWidth: 560, width: "100%", justifySelf: "center" }} onSubmit={enviar}>
-        <img className="logo-portada" src="/logo.svg" alt="Escucha Local" />
+        <Logo className="logo-portada" alt="Escucha Local" />
         <h2>{crear ? "Crear tu base de datos" : "Desbloquear Escucha Local"}</h2>
         <p className="cfg-desc">
           {crear

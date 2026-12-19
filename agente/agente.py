@@ -79,6 +79,8 @@ if os.path.isfile(_env_path):
                         os.environ[_k.strip()] = _v.strip()
 
 import captura  # noqa: E402
+import comandos  # noqa: E402
+import consola  # noqa: E402
 from api_boveda import Boveda  # noqa: E402
 from nucleo import teams  # noqa: E402
 from subida import leer_formulario  # noqa: E402
@@ -356,7 +358,7 @@ class Escucha:
     def iniciar(self, segundos_atras: float = 0.0) -> dict:
         with self.lock:
             if not self.activa:
-                mensaje = "Bloqueado: abre tu base de datos en la interfaz para poder grabar."
+                mensaje = "Bloqueado: abre tu base de datos (desbloquear, o en la web) para poder grabar."
                 print(f"[aviso] {mensaje}")
                 return {"ok": False, "mensaje": mensaje}
             if self.sesion:
@@ -818,16 +820,6 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
 # =====================================================================
 #  Comandos
 # =====================================================================
-AYUDA = """
-Teclas (escribe la letra y Enter):
-  r  RESCATAR: guarda los últimos {m} min y sigue grabando   (Ctrl+Alt+R)
-  r5 rescatar solo los últimos 5 min (r10, r15...)
-  n  NUEVA sesión desde ahora                                 (Ctrl+Alt+N)
-  s  DETENER y generar notas                                  (Ctrl+Alt+S)
-  c  cambiar modo reunión/clase       e  estado       q  salir
-"""
-
-
 def _cerrar_todo(e: Escucha, srv):
     """Al salir: detener y dejar lo último guardado en la base de datos."""
     try:
@@ -838,28 +830,7 @@ def _cerrar_todo(e: Escucha, srv):
     e.parar()
 
 
-def cmd_escuchar(cfg: dict, modo: str, sin_consola: bool = False):
-    e = Escucha(cfg, modo)
-    captura.registrar("Backend de audio: " + ("PyAudioWPatch" if captura._usar_pyaudio() else "soundcard"))
-    print("Bloqueado: abre tu base de datos en la interfaz para empezar a capturar.")
-
-    ag = cfg["agente"]
-    puerto = int(ag.get("puerto", 8765))
-
-    _arrancar_trabajador(cfg)
-
-    srv = None
-    try:
-        srv = servir_api(e, cfg, puerto, ag.get("origenes_permitidos", ["http://127.0.0.1:8765"]))
-        url = f"http://127.0.0.1:{puerto}"
-        print(f"  Interfaz: {url}")
-        if os.path.isdir(DIST):
-            webbrowser.open(url + "/sesiones")
-        else:
-            print(f"  [aviso] frontend/dist no encontrado. Ejecuta: cd frontend && npm install && npm run build")
-    except OSError as err:
-        print(f"  API local: no disponible ({err}). ¿Ya hay otro agente abierto?")
-
+def _atajos_globales(e: Escucha):
     try:
         import keyboard
         keyboard.add_hotkey("ctrl+alt+r", lambda: e.iniciar(e.minutos * 60))
@@ -869,38 +840,39 @@ def cmd_escuchar(cfg: dict, modo: str, sin_consola: bool = False):
     except Exception:  # noqa: BLE001
         print("  atajos globales: no disponibles (pip install keyboard)")
 
-    if sin_consola:
-        print("Modo sin consola: controla desde http://127.0.0.1:{puerto} o con Ctrl+Alt+R/N/S. Ctrl+C para salir.")
-        try:
+
+def cmd_escuchar(cfg: dict, modo: str, sin_consola: bool = False):
+    e = Escucha(cfg, modo)
+    ag = cfg["agente"]
+    puerto = int(ag.get("puerto", 8765))
+    url = f"http://127.0.0.1:{puerto}"
+    consola.portada([("Interfaz", url), ("Modo", modo), ("Búfer", f"{e.minutos} min"),
+                     ("Atajos", "Ctrl+Alt+R · N · S")])
+    captura.registrar("Backend de audio: " + ("PyAudioWPatch" if captura._usar_pyaudio() else "soundcard"))
+    print("[aviso] Bloqueado: abre tu base de datos (escribe 'desbloquear' o hazlo en la web).")
+
+    _arrancar_trabajador(cfg)
+
+    srv = None
+    try:
+        srv = servir_api(e, cfg, puerto, ag.get("origenes_permitidos", ["http://127.0.0.1:8765"]))
+        print(f"  Interfaz: {url}")
+        if os.path.isdir(DIST):
+            webbrowser.open(url + "/sesiones")
+        else:
+            print("  [aviso] frontend/dist no encontrado. Ejecuta: cd frontend && npm install && npm run build")
+    except OSError as err:
+        print(f"[error] API local no disponible ({err}). ¿Ya hay otro agente abierto?")
+
+    _atajos_globales(e)
+
+    try:
+        if sin_consola or not srv:
+            print(f"  Sin consola: usa {url} o Ctrl+Alt+R/N/S. Ctrl+C para salir.")
             while True:
                 time.sleep(1)
-        except KeyboardInterrupt:
-            pass
-        _cerrar_todo(e, srv)
-        return
-
-    print(AYUDA.format(m=e.minutos))
-    try:
-        while True:
-            op = input("> ").strip().lower()
-            if op.startswith("r"):
-                mins = float(op[1:]) if op[1:].replace(".", "").isdigit() else e.minutos
-                print(e.iniciar(mins * 60).get("mensaje", ""))
-            elif op == "n":
-                print(e.iniciar(0).get("mensaje", ""))
-            elif op == "s":
-                print(e.detener().get("mensaje", ""))
-            elif op == "c":
-                e.modo = "clase" if e.modo == "reunion" else "reunion"
-                print("Modo:", e.modo)
-            elif op == "e":
-                est = e.estado()
-                print(f"Modo {est['modo']} | búfer {est['buffer_segundos'] / 60:.1f} min | "
-                      f"{'GRABANDO ' + est['carpeta'] if est['grabando'] else 'sin sesión'}")
-            elif op == "q":
-                break
-            elif op:
-                print(AYUDA.format(m=e.minutos))
+        comandos.bucle(comandos.Comandos(e, puerto, cfg["general"]["carpeta_salida"]),
+                       cola=lambda: len(_en_cola), abierta=srv.boveda.abierta)
     except (KeyboardInterrupt, EOFError):
         pass
     print("Cerrando...")
@@ -990,6 +962,9 @@ def main():
     sub.add_parser("dispositivos")
     sub.add_parser("probar")
     args = p.parse_args()
+
+    consola.preparar_terminal()
+    consola.activar_logs()
 
     cfg = cargar_config(args.config)
     modo = getattr(args, "modo", None) or cfg["general"].get("modo_por_defecto", "reunion")

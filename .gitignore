@@ -12,6 +12,8 @@ frontend/node_modules/
 frontend/dist/
 # Configuración local (sobreescrituras de la UI, puede tener API keys)
 config.local.json
+# Sesiones exportadas desde la consola (privadas)
+exportados/
 # Bóvedas (historial privado cifrado)
 *.escucha
 # Claude Code (ajustes personales)
