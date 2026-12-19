@@ -265,41 +265,11 @@ def crear_fuentes(cfg: dict, minutos: float) -> dict:
         fuentes["microfono"] = captura.FuenteAudio(
             "microfono", lambda: captura.obtener_microfono(a.get("microfono", "")), minutos)
     if a.get("grabar_sistema", True):
-        parl = (a.get("parlantes", "") or "").strip()
-        if parl.lower() == "todos":
-            # Usar loopbacks directamente: más fiable que mapear salida→loopback por nombre
-            loops = captura.listar_loopbacks()
-            if loops:
-                for i, nombre_loop in enumerate(loops, 1):
-                    fuentes[f"sistema_{i}"] = captura.FuenteAudio(
-                        f"sistema: {nombre_loop}",
-                        lambda n=nombre_loop: captura.obtener_loopback_directo(n),
-                        minutos)
-            else:
-                # equipo sin loopbacks WASAPI: intentar con salidas (fallback anterior)
-                for i, nombre in enumerate(captura.listar_salidas(), 1):
-                    fuentes[f"sistema_{i}"] = captura.FuenteAudio(
-                        f"sistema: {nombre}", lambda n=nombre: captura.obtener_loopback(n), minutos)
-        else:
-            fuentes["sistema"] = captura.FuenteAudio(
-                "sistema", lambda: captura.obtener_loopback(parl), minutos)
+        fuentes["sistema"] = captura.FuenteAudio(
+            "sistema",
+            lambda: captura.obtener_loopback(a.get("parlantes", ""), con_predeterminado=True),
+            minutos)
     return fuentes
-
-
-def juntar_pistas_sistema(carpeta: str, pistas: dict) -> dict:
-    partes = [k for k in pistas if k.startswith("sistema_")]
-    if not partes:
-        return pistas
-    rutas = [os.path.join(carpeta, pistas[k]) for k in partes]
-    captura.mezclar_wavs(rutas, os.path.join(carpeta, "sistema.wav"))
-    for r in rutas:
-        try:
-            os.remove(r)
-        except OSError:
-            pass
-    nuevas = {k: v for k, v in pistas.items() if not k.startswith("sistema_")}
-    nuevas["sistema"] = "sistema.wav"
-    return nuevas
 
 
 # =====================================================================
@@ -319,17 +289,19 @@ class Escucha:
         self.sesion: dict | None = None
         self.ultima: dict | None = None
         self.lock = threading.Lock()
+        self.vigilante = captura.VigilanteDispositivos()
 
     def arrancar(self):
         for f in self.fuentes.values():
             f.start()
         for f in self.fuentes.values():
             f.listo.wait(10)
+        self.vigilante.start()
         if self.pantalla:
             self.pantalla.arrancar_buffer()
 
     def disponible(self) -> float:
-        vivas = [f.segundos_disponibles() for f in self.fuentes.values() if not f.error]
+        vivas = [f.segundos_disponibles() for f in self.fuentes.values()]
         return max(vivas, default=0.0)
 
     def estado(self) -> dict:
@@ -357,7 +329,7 @@ class Escucha:
             carpeta = nueva_carpeta(self.cfg, self.modo, t_desde)
             pistas = {}
             for nombre, f in self.fuentes.items():
-                if f.error:
+                if not f.abrio:  # si solo se cayó un momento, igual entra: se reconecta
                     continue
                 archivo = f"{nombre}.wav"
                 f.iniciar_sesion(os.path.join(carpeta, archivo), t_desde)
@@ -382,7 +354,6 @@ class Escucha:
             for f in self.fuentes.values():
                 f.terminar_sesion()
         carpeta = s["carpeta"]
-        s["pistas"] = juntar_pistas_sistema(carpeta, s["pistas"])
         meta = {"modo": self.modo, "inicio": s["t_desde"], "fin": t_hasta,
                 "inicio_legible": dt.datetime.fromtimestamp(s["t_desde"]).strftime("%Y-%m-%d %H:%M"),
                 "duracion": t_hasta - s["t_desde"], "pistas": s["pistas"], "estado": "grabado"}
@@ -420,6 +391,7 @@ class Escucha:
     def parar(self):
         if self.sesion:
             self.detener()
+        self.vigilante.detener.set()
         for f in self.fuentes.values():
             f.parar()
         if self.pantalla:
@@ -625,6 +597,8 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
                     with open(tmp, "w", encoding="utf-8") as fh:
                         json.dump(existente, fh, ensure_ascii=False, indent=2)
                     os.replace(tmp, local_path)
+                    if "audio" in b:
+                        captura.reiniciar_audio()  # aplica el dispositivo elegido sin reiniciar
                     return self._json(200, {"ok": True})
 
                 if path == "/api/dispositivos/probar":
@@ -889,7 +863,7 @@ def cmd_probar(cfg: dict, segundos: int = 8):
     if sis and "BIEN" not in sis:
         print("Audio de la reunión en SILENCIO: ¿estaba sonando algo? Si sí, revisa 'parlantes' en config.toml.")
     if (not mic or mic[0] == "BIEN") and (not sis or "BIEN" in sis):
-        print("TODO OK. Las salidas en SILENCIO son normales: solo suena la que estás usando.")
+        print("TODO OK. La captura sigue a tus dispositivos aunque conectes un Bluetooth.")
 
 
 def cmd_importar(cfg: dict, archivo: str, modo: str):
