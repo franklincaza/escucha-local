@@ -48,6 +48,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -79,6 +80,8 @@ if os.path.isfile(_env_path):
 
 import captura  # noqa: E402
 from api_boveda import Boveda  # noqa: E402
+from nucleo import teams  # noqa: E402
+from subida import leer_formulario  # noqa: E402
 from nucleo.config import cargar_config as _cargar, guardar_sesion  # noqa: E402
 
 _ARCH_FALLOS = None
@@ -86,6 +89,7 @@ DIST = os.path.join(RAIZ, "frontend", "dist")
 ARCHIVOS_PUBLICOS = {
     "grabacion.mp4", "grabacion.m4a", "microfono.wav", "sistema.wav", "audio.wav",
     "notas.md", "transcripcion.md", "transcripcion.srt", "transcripcion.json",
+    "teams.vtt", "teams.docx",
 }
 NOMBRE_OK = re.compile(r"^[\w\-. ]+$")
 
@@ -729,26 +733,36 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             self._json(404, {"error": "no existe"})
 
         def _importar(self):
-            import cgi as _cgi
             ct = self.headers.get("Content-Type", "")
             if "multipart/form-data" not in ct:
                 return self._json(400, {"error": "se requiere multipart/form-data"})
-            env = {
-                "REQUEST_METHOD": "POST",
-                "CONTENT_TYPE": ct,
-                "CONTENT_LENGTH": self.headers.get("Content-Length", "0"),
-            }
-            try:
-                form = _cgi.FieldStorage(fp=self.rfile, headers=self.headers, environ=env)
-                modo = form.getvalue("modo", "clase")
+            with tempfile.TemporaryDirectory() as tmp:
+                subido = os.path.join(tmp, "subido")
+                try:
+                    with open(subido, "wb") as f:
+                        campos, nombre_original = leer_formulario(
+                            self.rfile, ct, int(self.headers.get("Content-Length") or 0), f)
+                except Exception as ex:  # noqa: BLE001
+                    return self._json(400, {"error": f"error leyendo el archivo: {ex}"})
+                if nombre_original is None:
+                    return self._json(400, {"error": "no llegó ningún archivo"})
+                modo = campos.get("modo", "clase")
                 if modo not in ("reunion", "clase"):
                     modo = "clase"
-                campo = form["archivo"]
-                nombre_original = campo.filename or "importado"
-                contenido = campo.file.read()
-            except Exception as ex:  # noqa: BLE001
-                return self._json(400, {"error": f"error leyendo el archivo: {ex}"})
+                if teams.es_transcripcion(nombre_original):
+                    return self._importar_teams(subido, nombre_original, modo)
+                return self._importar_medio(subido, nombre_original or "importado", modo)
 
+        def _importar_teams(self, subido: str, nombre: str, modo: str):
+            try:
+                with open(subido, "rb") as f:
+                    sid = teams.crear_sesion(base, nombre, f.read(teams.MAXIMO + 1), modo)
+            except teams.ErrorTeams as ex:
+                return self._json(400, {"error": str(ex), "detail": str(ex)})
+            _encolar(sid)
+            return self._json(200, _resumen(base, sid))
+
+        def _importar_medio(self, subido: str, nombre_original: str, modo: str):
             t = time.time()
             sid_base = dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d_%H%M") + f"_{modo}_importado"
             ruta = os.path.join(base, sid_base)
@@ -760,8 +774,7 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
 
             ext = os.path.splitext(nombre_original)[1][:10]
             original = os.path.join(ruta, f"_original{ext}")
-            with open(original, "wb") as f:
-                f.write(contenido)
+            shutil.move(subido, original)
 
             wav = os.path.join(ruta, "audio.wav")
             ffmpeg = shutil.which("ffmpeg")
@@ -929,6 +942,14 @@ def cmd_probar(cfg: dict, segundos: int = 8):
 def cmd_importar(cfg: dict, archivo: str, modo: str):
     from nucleo import procesar
     archivo = os.path.abspath(archivo)
+    if teams.es_transcripcion(archivo):
+        base = cfg["general"]["carpeta_salida"]
+        with open(archivo, "rb") as f:
+            sid = teams.crear_sesion(base, os.path.basename(archivo), f.read(teams.MAXIMO + 1), modo)
+        carpeta = os.path.join(base, sid)
+        procesar.procesar_sesion(carpeta, cfg, quien="agente")
+        abrir(os.path.join(carpeta, "notas.md"))
+        return
     t = os.path.getmtime(archivo)
     carpeta = nueva_carpeta(cfg, modo, t, "importado")
     wav = os.path.join(carpeta, "audio.wav")

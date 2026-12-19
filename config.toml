@@ -59,6 +59,7 @@ separar = true             # separar "Persona 1, Persona 2..." (requiere pyannot
 hf_token_env = "HF_TOKEN"  # token de Hugging Face, solo para descargar el modelo una vez
 modelo = "pyannote/speaker-diarization-community-1"
 nombre_yo = "Yo"           # cómo se etiqueta tu micrófono
+nombre_teams = ""          # tu nombre como sale en Teams: en las transcripciones importadas serás "Yo"
 min_hablantes = 0          # 0 = automático
 max_hablantes = 0
 

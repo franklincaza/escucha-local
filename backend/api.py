@@ -22,14 +22,15 @@ import wave
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from nucleo import procesar
+from nucleo import procesar, teams
 from nucleo.config import cargar_config, guardar_sesion, leer_sesion, marcar_estado
 
 CFG = cargar_config()
 BASE = CFG["general"]["carpeta_salida"]
 NOMBRE_OK = re.compile(r"^[\w\-. ]+$")
 ARCHIVOS_PUBLICOS = {"grabacion.mp4", "grabacion.m4a", "microfono.wav", "sistema.wav", "audio.wav",
-                     "notas.md", "transcripcion.md", "transcripcion.srt", "transcripcion.json"}
+                     "notas.md", "transcripcion.md", "transcripcion.srt", "transcripcion.json",
+                     "teams.vtt", "teams.docx"}
 
 app = FastAPI(title="Escucha Local", version="0.2.0")
 cola: "queue.Queue[str]" = queue.Queue()
@@ -235,6 +236,13 @@ async def importar(archivo: UploadFile = File(...), modo: str = Form("clase")):
     """Sube una grabación existente (Teams, clase, nota de voz) y la procesa."""
     if modo not in ("reunion", "clase"):
         modo = "clase"
+    if teams.es_transcripcion(archivo.filename or ""):
+        try:
+            sid = teams.crear_sesion(BASE, archivo.filename, await archivo.read(teams.MAXIMO + 1), modo)
+        except teams.ErrorTeams as e:
+            raise HTTPException(400, str(e)) from None
+        encolar(sid)
+        return resumen(sid)
     t = time.time()
     nombre = dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d_%H%M") + f"_{modo}_importado"
     ruta, i = os.path.join(BASE, nombre), 2

@@ -27,7 +27,10 @@ export function ListaSesiones({ sesiones, seleccion, alElegir, alCambiar }: Prop
   );
 
   const importar = async (f: File) => {
-    const modo = window.confirm("¿Es una CLASE? (Aceptar = clase, Cancelar = reunión)") ? "clase" : "reunion";
+    // una transcripción de Teams siempre es una reunión
+    const esTeams = /\.(vtt|docx)$/i.test(f.name);
+    const modo =
+      !esTeams && window.confirm("¿Es una CLASE? (Aceptar = clase, Cancelar = reunión)") ? "clase" : "reunion";
     setSubiendo(true);
     try {
       const s = await api.importar(f, modo);
@@ -45,20 +48,20 @@ export function ListaSesiones({ sesiones, seleccion, alElegir, alCambiar }: Prop
     <aside className="lista">
       <div className="lista-cabecera">
         <input placeholder="Buscar sesión, persona…" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
-        <button className="btn" disabled={subiendo} onClick={() => archivo.current?.click()} title="Importar grabación">
+        <button className="btn" disabled={subiendo} onClick={() => archivo.current?.click()} title="Importar grabación o transcripción de Teams (.vtt, .docx)">
           {subiendo ? "Subiendo…" : "＋ Importar"}
         </button>
         <input
           ref={archivo}
           type="file"
           hidden
-          accept="audio/*,video/*,.mp4,.m4a,.mp3,.wav,.webm,.ogg,.mkv,.mov"
+          accept="audio/*,video/*,.mp4,.m4a,.mp3,.wav,.webm,.ogg,.mkv,.mov,.vtt,.docx"
           onChange={(e) => e.target.files?.[0] && importar(e.target.files[0])}
         />
       </div>
 
       {visibles.length === 0 && (
-        <p className="vacio">{sesiones.length ? "Nada coincide." : "Aún no hay sesiones. Graba o importa una."}</p>
+        <p className="vacio">{sesiones.length ? "Nada coincide." : "Aún no hay sesiones. Graba o importa una grabación o una transcripción de Teams."}</p>
       )}
 
       <ul>

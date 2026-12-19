@@ -120,20 +120,21 @@ def _bloques(texto: str, maximo: int) -> list[str]:
     return out
 
 
-def generar_notas(transcripcion: str, modo: str, cfg: dict) -> str:
+def generar_notas(transcripcion: str, modo: str, cfg: dict, contexto: str = "") -> str:
     if cfg.get("proveedor", "ninguno") == "ninguno":
         return notas_sin_ia(transcripcion, modo)
     instr = PROMPTS.get(modo, PROMPTS["reunion"])
+    sistema = f"{SISTEMA} {contexto}".strip()
     bloques = _bloques(transcripcion, int(cfg.get("max_caracteres_por_bloque", 24000)))
     if len(bloques) == 1:
-        return completar(cfg, SISTEMA, f"{instr}\n\n--- TRANSCRIPCIÓN ---\n{transcripcion}")
+        return completar(cfg, sistema, f"{instr}\n\n--- TRANSCRIPCIÓN ---\n{transcripcion}")
     parciales = []
     for i, b in enumerate(bloques, 1):
         print(f"  IA: fragmento {i}/{len(bloques)}...")
         p = PROMPT_PARCIAL.format(i=i, n=len(bloques), modo=modo)
-        parciales.append(completar(cfg, SISTEMA, f"{p}\n\n--- FRAGMENTO ---\n{b}"))
+        parciales.append(completar(cfg, sistema, f"{p}\n\n--- FRAGMENTO ---\n{b}"))
     juntas = "\n\n".join(f"### Parte {i}\n{p}" for i, p in enumerate(parciales, 1))
-    return completar(cfg, SISTEMA, f"{instr}\n\n(Trabaja sobre estas notas parciales de toda la sesión)\n\n{juntas}")
+    return completar(cfg, sistema, f"{instr}\n\n(Trabaja sobre estas notas parciales de toda la sesión)\n\n{juntas}")
 
 
 # ---------------------------------------------------------------------
