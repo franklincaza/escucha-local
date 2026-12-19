@@ -50,12 +50,9 @@ kbd { border: 1px solid var(--borde); border-bottom-width: 2px; border-radius: 4
 }
 .marca { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.02em; }
 .marca small { font-weight: 400; color: var(--suave); margin-left: 6px; font-size: 13px; }
-.logo {
-  width: 22px; height: 22px; border-radius: 6px;
-  background: linear-gradient(135deg, var(--acento) 0%, #ff6b35 100%);
-  box-shadow: 0 2px 6px rgb(220 53 69 / 30%);
-  flex: none;
-}
+.logo { width: 34px; height: 34px; margin: -4px 0; flex: none; }
+.logo-portada { display: block; width: 112px; height: 112px; margin: 0 auto 16px; justify-self: center; }
+.logo-bienvenida { display: block; width: 88px; height: 88px; margin-bottom: 8px; }
 .nav-app { margin-left: auto; display: flex; gap: 2px; }
 .nav-app button {
   border: none; background: none; color: var(--suave); font: inherit; font-size: 13.5px;

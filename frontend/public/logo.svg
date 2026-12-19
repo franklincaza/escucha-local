@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<style>.t{stroke:#132040}@media (prefers-color-scheme:dark){.t{stroke:#ede9e1}}</style>
+<g fill="none" stroke-width="23" stroke-linecap="round" stroke-linejoin="round">
+<path class="t" d="M200.0 85.0L200.0 22.0"/>
+<path class="t" d="M233.1 76.4L241.9 43.5"/>
+<path class="t" d="M265.9 90.3L293.7 44.0"/>
+<path stroke="#2ec4b0" d="M294.0 106.0L316.7 83.3"/>
+<path class="t" d="M300.6 144.2L357.4 112.7"/>
+<path stroke="#2ec4b0" d="M329.0 167.8L360.1 160.1"/>
+<path class="t" d="M315.0 200.0L380.0 200.0"/>
+<path class="t" d="M299.6 257.5L354.2 289.0"/>
+<path stroke="#2ec4b0" d="M293.5 290.3L318.7 314.6"/>
+<path class="t" d="M261.0 305.7L289.0 354.2"/>
+<path class="t" d="M233.6 325.6L241.9 356.5"/>
+<path class="t" d="M200.0 315.0L200.0 378.0"/>
+<path class="t" d="M166.4 325.6L158.1 356.5"/>
+<path class="t" d="M141.0 302.2L110.0 355.9"/>
+<path stroke="#2ec4b0" d="M108.1 291.9L83.3 316.7"/>
+<path class="t" d="M100.4 257.5L45.8 289.0"/>
+<path stroke="#2ec4b0" d="M78.3 232.6L41.6 242.4"/>
+<path class="t" d="M85.0 200.0L22.0 200.0"/>
+<path class="t" d="M74.4 166.4L40.6 157.3"/>
+<path class="t" stroke-width="23" d="M200 57C168 55 138 64 112 82"/>
+<path class="t" stroke-width="23" d="M120 46L108 85L148 95"/>
+</g>
+<circle cx="200" cy="200" r="40" fill="#ff6b5e"/>
+</svg>
