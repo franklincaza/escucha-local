@@ -34,6 +34,8 @@ Uso:
   python agente/agente.py importar ARCHIVO [--modo clase]
   python agente/agente.py renombrar CARPETA "Persona 1=Jefe" [--notas]
   python agente/agente.py dispositivos
+  python agente/agente.py diagnostico
+  python agente/agente.py instalar [todo|PIEZA]
 """
 from __future__ import annotations
 
@@ -81,6 +83,7 @@ if os.path.isfile(_env_path):
 import captura  # noqa: E402
 import comandos  # noqa: E402
 import consola  # noqa: E402
+import instalador  # noqa: E402
 from api_boveda import Boveda  # noqa: E402
 from nucleo import teams  # noqa: E402
 from subida import leer_formulario  # noqa: E402
@@ -871,7 +874,7 @@ def cmd_escuchar(cfg: dict, modo: str, sin_consola: bool = False):
             print(f"  Sin consola: usa {url} o Ctrl+Alt+R/N/S. Ctrl+C para salir.")
             while True:
                 time.sleep(1)
-        comandos.bucle(comandos.Comandos(e, puerto, cfg["general"]["carpeta_salida"]),
+        comandos.bucle(comandos.Comandos(e, puerto, cfg["general"]["carpeta_salida"], srv.boveda.abierta),
                        cola=lambda: len(_en_cola), abierta=srv.boveda.abierta)
     except (KeyboardInterrupt, EOFError):
         pass
@@ -960,6 +963,9 @@ def main():
     d.add_argument("cambios", nargs="+", help='"Persona 1=Jefe"')
     d.add_argument("--notas", action="store_true")
     sub.add_parser("dispositivos")
+    sub.add_parser("diagnostico")
+    f = sub.add_parser("instalar")
+    f.add_argument("pieza", nargs="?", default="todo", choices=["todo", *instalador.NOMBRES])
     sub.add_parser("probar")
     args = p.parse_args()
 
@@ -988,6 +994,13 @@ def main():
         print("Hablantes renombrados.")
     elif args.cmd == "probar":
         cmd_probar(cfg)
+    elif args.cmd == "diagnostico":
+        instalador.diagnostico(cfg)
+    elif args.cmd == "instalar":
+        si = lambda texto: comandos.leer(texto).strip().lower() in ("si", "sí", "s")
+        if not instalador.instalar(cfg, args.pieza, si):
+            sys.exit(1)
+        instalador.diagnostico(cfg)
     elif args.cmd == "dispositivos":
         captura.listar_dispositivos()
 

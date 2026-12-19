@@ -30,9 +30,19 @@
 
 ---
 
+## Instalar todo de una vez
+
+```bat
+instalar_todo.bat
+```
+
+Instala lo que falte (Python, librerías, ffmpeg, Node, la interfaz y el modelo Whisper) y pregunta antes. Desde la consola: `/diagnostico` muestra qué falta y `/instalar <pieza>` añade lo opcional (separación de hablantes, Ollama, un modelo de IA, Docker).
+
+---
+
 ## Consola
 
-`iniciar_todo.bat` abre una consola con el logo, logs a color y una barra de estado en vivo. Todo lo de la web se puede hacer desde ahí; escribe `ayuda` para ver la lista y usa Tab para completar.
+`iniciar_todo.bat` abre una consola con el logo, logs a color y una barra de estado en vivo. Todo lo de la web se puede hacer desde ahí. Escribe `/` y una palabra: el comando se completa solo (por ejemplo, `/contraseña` propone `/desbloquear`). `/ayuda` muestra qué hacer según el momento.
 
 | Para | Comandos |
 |---|---|
