@@ -372,3 +372,15 @@ Ver `CLAUDE.md` para la arquitectura completa y los pendientes técnicos.
 [MIT](LICENSE) — Copyright © 2024 Franklin
 
 Puedes usar, copiar, modificar y distribuir este software libremente, incluso para fines comerciales, siempre que incluyas el aviso de copyright original.
+
+## Llevar el historial a otra máquina
+
+Al abrir la app (http://127.0.0.1:8765) se pide la base de datos, como en KeePass: **sin base abierta no se graba ni se muestra nada**.
+
+1. La primera vez, crea una base `.escucha` con una contraseña maestra. Las conversaciones se guardan solas en ella.
+2. Copia el archivo (o usa **Configuración → Descargar copia**) a la otra máquina.
+3. Allí, indica su ubicación y la contraseña: el historial se restaura al abrir.
+
+Al borrar una conversación también se borra de la base.
+La contraseña no se guarda en disco ni se puede recuperar, y hay que escribirla cada vez que se reinicia el agente.
+La carpeta `grabaciones/` local no va cifrada.

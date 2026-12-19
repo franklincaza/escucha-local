@@ -1,11 +1,37 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type Sesion } from "./api";
+import { api, type EstadoBoveda, type Sesion } from "./api";
+import { Desbloqueo } from "./componentes/Desbloqueo";
 import { Configuracion } from "./componentes/Configuracion";
 import { DetalleSesion } from "./componentes/DetalleSesion";
 import { Grabadora } from "./componentes/Grabadora";
 import { ListaSesiones } from "./componentes/ListaSesiones";
 
+/** No se monta nada de la app hasta que la base de datos esté abierta. */
 export function App() {
+  const [bov, setBov] = useState<EstadoBoveda | "sin-agente" | null>(null);
+  const revisar = useCallback(() => api.boveda.bloqueo().then(setBov).catch(() => setBov("sin-agente")), []);
+
+  useEffect(() => {
+    revisar();
+    const t = setInterval(revisar, 3000);
+    return () => clearInterval(t);
+  }, [revisar]);
+
+  if (!bov) return null;
+  if (bov === "sin-agente") {
+    return (
+      <div className="cfg-pagina">
+        <div className="banda error">
+          Abre <code>iniciar_todo.bat</code> y entra por <a href="http://127.0.0.1:8765">http://127.0.0.1:8765</a>.
+        </div>
+      </div>
+    );
+  }
+  if (!bov.abierta) return <Desbloqueo inicial={bov} alAbrir={revisar} />;
+  return <Principal alBloquear={() => api.boveda.accion("cerrar").finally(revisar)} />;
+}
+
+function Principal({ alBloquear }: { alBloquear: () => void }) {
   const [sesiones, setSesiones] = useState<Sesion[]>([]);
   const [sel, setSel] = useState<string | null>(() => {
     const h = location.hash.slice(1);
@@ -60,6 +86,7 @@ export function App() {
           <button className={pagina === "config" ? "on" : ""} onClick={() => setPagina("config")}>
             Configuración
           </button>
+          <button onClick={alBloquear}>Bloquear</button>
         </nav>
       </header>
 
