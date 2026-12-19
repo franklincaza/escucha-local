@@ -21,6 +21,7 @@ API local (solo 127.0.0.1):
   DELETE /api/sesiones/{id}?confirmar=true
   GET  /api/dispositivos              -> listas de micrófonos y salidas
   POST /api/dispositivos/probar       -> prueba un dispositivo, devuelve nivel RMS
+  *    /api/boveda...          -> base de datos cifrada (ver api_boveda.py)
   GET  /estado
   POST /iniciar   {"minutos_atras": 0}
   POST /detener
@@ -77,6 +78,7 @@ if os.path.isfile(_env_path):
                         os.environ[_k.strip()] = _v.strip()
 
 import captura  # noqa: E402
+from api_boveda import Boveda  # noqa: E402
 from nucleo.config import cargar_config as _cargar, guardar_sesion  # noqa: E402
 
 _ARCH_FALLOS = None
@@ -281,24 +283,51 @@ class Escucha:
         self.modo = modo
         g = cfg["general"]
         self.minutos = int(g.get("minutos_buffer", 30))
-        self.fuentes = crear_fuentes(cfg, self.minutos)
+        self.fuentes: dict = {}
         self.pantalla = None
-        if cfg["video"].get("habilitado", True) and shutil.which("ffmpeg"):
-            self.pantalla = captura.GrabadorPantalla(
-                cfg["video"], self.minutos, os.path.join(g["carpeta_salida"], ".buffer_pantalla"))
+        self.vigilante = None
+        self.activa = False  # sin base de datos abierta no se captura nada
         self.sesion: dict | None = None
         self.ultima: dict | None = None
         self.lock = threading.Lock()
-        self.vigilante = captura.VigilanteDispositivos()
+        self._activacion = threading.Lock()
 
-    def arrancar(self):
-        for f in self.fuentes.values():
-            f.start()
-        for f in self.fuentes.values():
-            f.listo.wait(10)
-        self.vigilante.start()
-        if self.pantalla:
-            self.pantalla.arrancar_buffer()
+    def activar(self):
+        """Empieza a capturar (búfer). Se llama al abrir la base de datos."""
+        with self._activacion:
+            if self.activa:
+                return
+            g = self.cfg["general"]
+            self.fuentes = crear_fuentes(self.cfg, self.minutos)
+            for f in self.fuentes.values():
+                f.start()
+            for f in self.fuentes.values():
+                f.listo.wait(10)
+            self.vigilante = captura.VigilanteDispositivos()
+            self.vigilante.start()
+            if self.cfg["video"].get("habilitado", True) and shutil.which("ffmpeg"):
+                self.pantalla = captura.GrabadorPantalla(
+                    self.cfg["video"], self.minutos, os.path.join(g["carpeta_salida"], ".buffer_pantalla"))
+                self.pantalla.arrancar_buffer()
+            self.activa = True
+            for n, f in self.fuentes.items():
+                print(f"  {n}: {'ERROR ' + str(f.error) if f.error else 'ok'}")
+
+    def desactivar(self):
+        """Detiene la sesión y la captura, y descarta el búfer."""
+        with self._activacion:
+            if not self.activa:
+                return
+            with self.lock:
+                self.activa = False
+            if self.sesion:
+                self.detener()
+            self.vigilante.detener.set()
+            for f in self.fuentes.values():
+                f.parar()
+            if self.pantalla:
+                self.pantalla.parar()
+            self.fuentes, self.pantalla = {}, None
 
     def disponible(self) -> float:
         vivas = [f.segundos_disponibles() for f in self.fuentes.values()]
@@ -307,6 +336,7 @@ class Escucha:
     def estado(self) -> dict:
         s = self.sesion
         return {
+            "bloqueado": not self.activa,
             "grabando": bool(s),
             "modo": self.modo,
             "carpeta": os.path.basename(s["carpeta"]) if s else None,
@@ -321,6 +351,10 @@ class Escucha:
 
     def iniciar(self, segundos_atras: float = 0.0) -> dict:
         with self.lock:
+            if not self.activa:
+                mensaje = "Bloqueado: abre tu base de datos en la interfaz para poder grabar."
+                print(f"[aviso] {mensaje}")
+                return {"ok": False, "mensaje": mensaje}
             if self.sesion:
                 return {"ok": False, "mensaje": "Ya hay una sesión grabando."}
             ahora = time.time()
@@ -350,6 +384,7 @@ class Escucha:
             if not self.sesion:
                 return {"ok": False, "mensaje": "No hay sesión activa."}
             s, self.sesion = self.sesion, None
+            s["pantalla"] = self.pantalla  # al bloquear se descarta; el video aún hay que unirlo
             t_hasta = time.time()
             for f in self.fuentes.values():
                 f.terminar_sesion()
@@ -366,8 +401,8 @@ class Escucha:
     def _post_sesion(self, carpeta: str, s: dict, t_hasta: float):
         try:
             video, desfase = (None, 0.0)
-            if self.pantalla:
-                video, desfase = self.pantalla.terminar_sesion(carpeta, s["t_desde"], t_hasta)
+            if s["pantalla"]:
+                video, desfase = s["pantalla"].terminar_sesion(carpeta, s["t_desde"], t_hasta)
             if shutil.which("ffmpeg"):
                 captura.unir_video_y_audio(
                     carpeta, video, desfase, [os.path.join(carpeta, p) for p in s["pistas"].values()])
@@ -389,13 +424,7 @@ class Escucha:
             print(f"[error] Procesando {carpeta}: {e}\n  Reintenta con procesar_ultima.bat")
 
     def parar(self):
-        if self.sesion:
-            self.detener()
-        self.vigilante.detener.set()
-        for f in self.fuentes.values():
-            f.parar()
-        if self.pantalla:
-            self.pantalla.parar()
+        self.desactivar()
 
 
 # =====================================================================
@@ -403,8 +432,16 @@ class Escucha:
 # =====================================================================
 def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
     base = cfg["general"]["carpeta_salida"]
+    bov = Boveda(cfg, e)
 
     class H(BaseHTTPRequestHandler):
+        def _bloqueado(self, path: str) -> bool:
+            """Sin base abierta no se muestra ni se toca ningún dato."""
+            if not path.startswith("/api/") or path == "/api/salud" or bov.abierta():
+                return False
+            self._json(423, {"error": "Bloqueado: abre tu base de datos.", "detail": "Bloqueado"})
+            return True
+
         def _cors(self):
             origen = self.headers.get("Origin", "")
             if origen in origenes or "*" in origenes:
@@ -481,9 +518,13 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
 
         def do_GET(self):  # noqa: N802
             path = urllib.parse.unquote(self.path.split("?")[0]).rstrip("/")
+            if path.startswith("/api/boveda"):
+                return bov.atender(self, "GET", path, origenes)
+            if self._bloqueado(path):
+                return
 
             # ── Agente ──────────────────────────────────────────────
-            if path in ("/estado", ""):
+            if path == "/estado":
                 return self._json(200, e.estado())
 
             # ── API sesiones ─────────────────────────────────────────
@@ -543,6 +584,8 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
 
         def do_PATCH(self):  # noqa: N802
             path = urllib.parse.unquote(self.path).rstrip("/")
+            if self._bloqueado(path):
+                return
             if path.startswith("/api/sesiones/"):
                 sid = path[len("/api/sesiones/"):]
                 if "/" in sid or not self._sid_valido(sid):
@@ -561,18 +604,28 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
         def do_DELETE(self):  # noqa: N802
             path = urllib.parse.unquote(self.path.split("?")[0]).rstrip("/")
             query = self.path.split("?")[1] if "?" in self.path else ""
+            if self._bloqueado(path):
+                return
             if path.startswith("/api/sesiones/"):
                 sid = path[len("/api/sesiones/"):]
                 if "/" in sid or not self._sid_valido(sid):
                     return self._json(404, {"error": "sesión no encontrada"})
                 if "confirmar=true" not in query:
                     return self._json(400, {"error": "Añade ?confirmar=true: borrar es permanente."})
-                shutil.rmtree(os.path.join(base, sid))
+                from nucleo.boveda import en_reposo
+                with en_reposo():  # sin guardados a la vez; y que no reaparezca al abrir
+                    shutil.rmtree(os.path.join(base, sid))
+                    bov.borrar(sid)
                 return self._json(200, {"ok": True})
             self._json(404, {"error": "no existe"})
 
         def do_POST(self):  # noqa: N802
             path = urllib.parse.unquote(self.path).rstrip("/")
+
+            if path.startswith("/api/boveda"):
+                return bov.atender(self, "POST", path, origenes)
+            if self._bloqueado(path):
+                return
 
             # ── Rutas de API (sin exigir JSON Content-Type) ──────────
             if path.startswith("/api/"):
@@ -744,6 +797,7 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             pass
 
     srv = ThreadingHTTPServer(("127.0.0.1", puerto), H)
+    srv.boveda = bov
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
@@ -761,23 +815,29 @@ Teclas (escribe la letra y Enter):
 """
 
 
+def _cerrar_todo(e: Escucha, srv):
+    """Al salir: detener y dejar lo último guardado en la base de datos."""
+    try:
+        if srv:
+            srv.boveda.cerrar()
+    except Exception as ex:  # noqa: BLE001
+        captura.registrar(f"[aviso] No se pudo guardar en la base al salir: {ex}")
+    e.parar()
+
+
 def cmd_escuchar(cfg: dict, modo: str, sin_consola: bool = False):
     e = Escucha(cfg, modo)
-    print("Iniciando captura (búfer de los últimos", e.minutos, "min)...")
-    e.arrancar()
-    for n, f in e.fuentes.items():
-        print(f"  {n}: {'ERROR ' + str(f.error) if f.error else 'ok'}")
     captura.registrar("Backend de audio: " + ("PyAudioWPatch" if captura._usar_pyaudio() else "soundcard"))
-    print("  pantalla:", "búfer continuo" if e.pantalla and e.pantalla.continuo
-          else ("solo durante sesiones" if e.pantalla else "desactivada / sin ffmpeg"))
+    print("Bloqueado: abre tu base de datos en la interfaz para empezar a capturar.")
 
     ag = cfg["agente"]
     puerto = int(ag.get("puerto", 8765))
 
     _arrancar_trabajador(cfg)
 
+    srv = None
     try:
-        servir_api(e, cfg, puerto, ag.get("origenes_permitidos", ["http://127.0.0.1:8765"]))
+        srv = servir_api(e, cfg, puerto, ag.get("origenes_permitidos", ["http://127.0.0.1:8765"]))
         url = f"http://127.0.0.1:{puerto}"
         print(f"  Interfaz: {url}")
         if os.path.isdir(DIST):
@@ -803,7 +863,7 @@ def cmd_escuchar(cfg: dict, modo: str, sin_consola: bool = False):
                 time.sleep(1)
         except KeyboardInterrupt:
             pass
-        e.parar()
+        _cerrar_todo(e, srv)
         return
 
     print(AYUDA.format(m=e.minutos))
@@ -831,7 +891,7 @@ def cmd_escuchar(cfg: dict, modo: str, sin_consola: bool = False):
     except (KeyboardInterrupt, EOFError):
         pass
     print("Cerrando...")
-    e.parar()
+    _cerrar_todo(e, srv)
 
 
 def cmd_probar(cfg: dict, segundos: int = 8):
