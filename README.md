@@ -372,3 +372,14 @@ Ver `CLAUDE.md` para la arquitectura completa y los pendientes técnicos.
 [MIT](LICENSE) — Copyright © 2024 Franklin
 
 Puedes usar, copiar, modificar y distribuir este software libremente, incluso para fines comerciales, siempre que incluyas el aviso de copyright original.
+
+## Llevar el historial a otra máquina
+
+En **Configuración → Base de datos** (http://127.0.0.1:8765):
+
+1. Crea una base `.escucha` con una contraseña maestra. Las conversaciones (texto, audio y video) se guardan solas mientras esté abierta.
+2. Copia el archivo (o usa **Descargar copia**) a la otra máquina.
+3. Allí, **Abrir** y **Restaurar en este PC**; o **Importar desde otro archivo**.
+
+La contraseña no se guarda en disco ni se puede recuperar, y hay que escribirla cada vez que se reinicia el agente.
+La carpeta `grabaciones/` local no va cifrada.

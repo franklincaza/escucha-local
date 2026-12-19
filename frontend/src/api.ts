@@ -36,6 +36,16 @@ export interface ConfigData {
   audio: { microfono: string; parlantes: string; quitar_eco: boolean; grabar_microfono: boolean; grabar_sistema: boolean };
 }
 
+export interface EstadoBoveda {
+  ruta: string;
+  existe: boolean;
+  abierta: boolean;
+  tam: number;
+  ultimo: string;
+  sesiones: { id: string; titulo: string; duracion: number; local: boolean }[];
+  cuantas?: number;
+}
+
 export interface ListaDispositivos {
   micros: string[];
   salidas: string[];
@@ -78,6 +88,15 @@ async function json<T>(r: Response): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+// el agente responde los errores en "error" (el backend usa "detail")
+async function jsonError<T>(r: Response): Promise<T> {
+  if (!r.ok) {
+    const b = await r.json().catch(() => null);
+    throw new Error(b?.error || `${r.status} ${r.statusText}`);
+  }
+  return r.json() as Promise<T>;
+}
+
 const jsonPost = (body: unknown, method = "POST"): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
@@ -110,6 +129,21 @@ export const api = {
   leerConfig: () => fetch("/api/config").then(json<ConfigData>),
   guardarConfig: (cambios: Record<string, Record<string, unknown>>) =>
     fetch("/api/config", jsonPost(cambios)).then(json<{ ok: boolean }>),
+  boveda: {
+    estado: () => fetch("/api/boveda").then(json<EstadoBoveda>),
+    usar: (accion: "crear" | "abrir", ruta: string, clave: string) =>
+      fetch(`/api/boveda/${accion}`, jsonPost({ ruta, clave })).then(jsonError<EstadoBoveda>),
+    accion: (accion: "guardar" | "restaurar" | "cerrar") =>
+      fetch(`/api/boveda/${accion}`, jsonPost({})).then(jsonError<EstadoBoveda>),
+    elegir: (modo: "crear" | "abrir") =>
+      fetch("/api/boveda/elegir", jsonPost({ modo })).then(jsonError<{ ruta: string }>),
+    importar: (archivo: File, clave: string) =>
+      fetch("/api/boveda/importar", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-Clave": encodeURIComponent(clave) },
+        body: archivo,
+      }).then(jsonError<{ cuantas: number }>),
+  },
   salud: () => fetch("/api/salud").then(json<{ ok: boolean; cola: number }>),
   dispositivos: () => fetch("/api/dispositivos").then(json<ListaDispositivos>),
   probarDispositivo: (tipo: "microfono" | "salida", nombre: string, segundos = 3) =>

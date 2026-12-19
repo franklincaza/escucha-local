@@ -40,6 +40,7 @@ def cargar_config(ruta: str | None = None) -> dict:
     cfg.setdefault("hablantes", {})
     cfg.setdefault("ia", {})
     cfg.setdefault("agente", {})
+    cfg.setdefault("boveda", {})
 
     g["carpeta_salida"] = _ruta(g.get("carpeta_salida"), "grabaciones")
     os.makedirs(g["carpeta_salida"], exist_ok=True)

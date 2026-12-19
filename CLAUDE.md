@@ -34,6 +34,7 @@ Ollama (host :11434) ← backend vía host.docker.internal
 | `agente/captura.py` | `FuenteAudio` (búfer circular, relleno de silencio por reloj, reapertura), `VigilanteDispositivos`, backend PyAudioWPatch / soundcard, `GrabadorPantalla` (ffmpeg gdigrab), mezcla |
 | `nucleo/config.py` | `cargar_config`, `leer_sesion`, `guardar_sesion` (escritura atómica), `marcar_estado` |
 | `nucleo/procesar.py` | transcripción (faster-whisper local o API), diarización (pyannote), quitar eco, unir, salidas .md/.srt/.json |
+| `nucleo/boveda.py`, `agente/api_boveda.py` | historial portátil cifrado (`.escucha`, SQLCipher); la contraseña solo en memoria; nunca sobrescribe sesiones locales |
 | `nucleo/ia.py` | prompts `reunion`/`clase`, proveedores `ninguno` / `openai_compatible` / `anthropic`, resumen por bloques |
 | `backend/api.py` | FastAPI: sesiones, detalle, archivos, procesar, renombrar, editar, borrar, importar |
 | `frontend/src/` | `App.tsx`, `componentes/Grabadora.tsx` (habla con el agente), `ListaSesiones.tsx`, `DetalleSesion.tsx` |

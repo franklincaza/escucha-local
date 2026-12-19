@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type ConfigData, type ListaDispositivos, type ResultadoPrueba } from "../api";
+import { Boveda } from "./Boveda";
 
 const PRESETS_IA = [
   { nombre: "Ollama (local)", proveedor: "openai_compatible", base_url: "http://localhost:11434/v1", api_key_env: "", modelo: "" },
@@ -76,6 +77,7 @@ export function Configuracion() {
       <Transcripcion inicial={cfg.transcripcion} guardando={g("transcripcion")} exito={ok("transcripcion")} onGuardar={v => guardar("transcripcion", v)} />
       <General inicial={cfg.general} guardando={g("general")} exito={ok("general")} onGuardar={v => guardar("general", v)} />
       <Audio inicial={cfg.audio} guardando={g("audio")} exito={ok("audio")} onGuardar={v => guardar("audio", v)} />
+      <Boveda />
       <Docs />
     </div>
   );

@@ -21,6 +21,7 @@ API local (solo 127.0.0.1):
   DELETE /api/sesiones/{id}?confirmar=true
   GET  /api/dispositivos              -> listas de micrófonos y salidas
   POST /api/dispositivos/probar       -> prueba un dispositivo, devuelve nivel RMS
+  *    /api/boveda...          -> base de datos cifrada (ver api_boveda.py)
   GET  /estado
   POST /iniciar   {"minutos_atras": 0}
   POST /detener
@@ -77,6 +78,7 @@ if os.path.isfile(_env_path):
                         os.environ[_k.strip()] = _v.strip()
 
 import captura  # noqa: E402
+from api_boveda import Boveda  # noqa: E402
 from nucleo.config import cargar_config as _cargar, guardar_sesion  # noqa: E402
 
 _ARCH_FALLOS = None
@@ -403,6 +405,7 @@ class Escucha:
 # =====================================================================
 def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
     base = cfg["general"]["carpeta_salida"]
+    bov = Boveda(cfg)
 
     class H(BaseHTTPRequestHandler):
         def _cors(self):
@@ -481,6 +484,8 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
 
         def do_GET(self):  # noqa: N802
             path = urllib.parse.unquote(self.path.split("?")[0]).rstrip("/")
+            if path.startswith("/api/boveda"):
+                return bov.atender(self, "GET", path, origenes)
 
             # ── Agente ──────────────────────────────────────────────
             if path in ("/estado", ""):
@@ -573,6 +578,9 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
 
         def do_POST(self):  # noqa: N802
             path = urllib.parse.unquote(self.path).rstrip("/")
+
+            if path.startswith("/api/boveda"):
+                return bov.atender(self, "POST", path, origenes)
 
             # ── Rutas de API (sin exigir JSON Content-Type) ──────────
             if path.startswith("/api/"):
