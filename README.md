@@ -30,6 +30,27 @@
 
 ---
 
+## Ícono en el escritorio
+
+`instalar.bat` crea el ícono **Escucha Local** (una sola vez; para recrearlo: comando `instalar acceso`).
+Doble clic abre la app con la consola minimizada. Si ya está abierta, permite **Abrir** o **Cerrar**
+(cerrar detiene la grabación y guarda en tu base antes de salir).
+
+## Chat con la IA
+
+La pestaña **Chat** guarda todas las conversaciones: se pueden continuar, buscar, renombrar y borrar.
+Cada sesión grabada tiene además su propio chat. El historial viaja cifrado en tu base `.escucha`.
+En la consola: `chat`, `chat 1`, `chat nuevo`, `chat borrar 1`.
+
+## MCP: consultar desde VS Code (Copilot) o Claude Desktop
+
+En la consola escribe `instalar mcp` y reinicia VS Code o Claude Desktop. Luego pregunta, por ejemplo,
+«¿qué tareas tengo pendientes en Escucha Local?». Los clientes compatibles con MCP Apps muestran paneles
+con botones; los demás, texto.
+
+- Necesita la app abierta y la base desbloqueada. Es de solo lectura.
+- **Privacidad:** lo que ese cliente consulte se envía a su modelo (Copilot, Claude): sale de tu PC.
+
 ## Instalar todo de una vez
 
 ```bat

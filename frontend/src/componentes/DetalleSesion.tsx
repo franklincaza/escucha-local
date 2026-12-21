@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, reloj, type SesionDetalle } from "../api";
+import { Chat } from "./Chat";
 
 type Pestana = "notas" | "transcripcion" | "hablantes" | "preguntar";
 const COLORES = ["#3b82f6", "#e5484d", "#30a46c", "#f59e0b", "#8e4ec6", "#12a594", "#d6409f", "#6e56cf"];
@@ -288,7 +289,7 @@ export function DetalleSesion({ id, alCambiar }: { id: string; alCambiar: () => 
           <button
             className="btn fantasma"
             onClick={() => {
-              if (confirm(`¿Borrar "${s.titulo}" y todos sus archivos? No se puede deshacer.`))
+              if (confirm(`¿Borrar "${s.titulo}", sus archivos y sus conversaciones? No se puede deshacer.`))
                 api.borrar(s.id).then(alCambiar);
             }}
           >
@@ -317,7 +318,7 @@ export function DetalleSesion({ id, alCambiar }: { id: string; alCambiar: () => 
             {p === "notas" ? "Notas"
               : p === "transcripcion" ? `Transcripción (${s.segmentos.length})`
               : p === "hablantes" ? "Hablantes"
-              : "Preguntar a la IA"}
+              : "Chat con la IA"}
           </button>
         ))}
       </nav>
@@ -348,71 +349,13 @@ export function DetalleSesion({ id, alCambiar }: { id: string; alCambiar: () => 
 
       {pestana === "hablantes" && <Hablantes s={s} colores={colores} alGuardar={() => { cargar(); alCambiar(); }} />}
 
-      {pestana === "preguntar" && (
-        <Preguntar id={s.id} tieneContenido={!!(s.notas || s.segmentos.length)} />
-      )}
+      {pestana === "preguntar" &&
+        (s.notas || s.segmentos.length ? (
+          <Chat sesion={s.id} />
+        ) : (
+          <p className="vacio">Procesa la sesión primero para tener transcripción y notas.</p>
+        ))}
     </main>
-  );
-}
-
-function Preguntar({ id, tieneContenido }: { id: string; tieneContenido: boolean }) {
-  const [pregunta, setPregunta] = useState("");
-  const [respuesta, setRespuesta] = useState<string | null>(null);
-  const [buscando, setBuscando] = useState(false);
-
-  const respHtml = useMemo(
-    () => (respuesta ? DOMPurify.sanitize(marked.parse(respuesta, { async: false }) as string) : ""),
-    [respuesta],
-  );
-
-  const preguntar = async () => {
-    if (!pregunta.trim() || buscando) return;
-    setBuscando(true);
-    setRespuesta(null);
-    try {
-      const r = await api.preguntar(id, pregunta);
-      setRespuesta(r.respuesta);
-    } catch (ex) {
-      setRespuesta(`**Error:** ${(ex as Error).message}`);
-    } finally {
-      setBuscando(false);
-    }
-  };
-
-  if (!tieneContenido)
-    return (
-      <div className="preguntar">
-        <p className="vacio">Procesa la sesión primero para tener transcripción y notas.</p>
-      </div>
-    );
-
-  return (
-    <div className="preguntar">
-      <div className="config-ia">
-        IA configurada en <code>config.toml → [ia]</code>. Proveedor actual: Ollama local · Para usar Claude cambia a{" "}
-        <code>proveedor = "anthropic"</code> y pon tu <code>ANTHROPIC_API_KEY</code>.
-      </div>
-      <div className="preguntar-form">
-        <textarea
-          value={pregunta}
-          onChange={(e) => setPregunta(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) preguntar(); }}
-          placeholder="¿Qué tareas me quedaron? ¿Qué se decidió sobre el presupuesto? ¿Quién mencionó la fecha de entrega?"
-          rows={3}
-          disabled={buscando}
-        />
-        <button className="btn primario" disabled={buscando || !pregunta.trim()} onClick={preguntar}>
-          {buscando ? (
-            <>
-              <span className="girando" style={{ display: "inline-block", marginRight: 6 }} /> Pensando…
-            </>
-          ) : (
-            "Preguntar"
-          )}
-        </button>
-      </div>
-      {respuesta && <article className="md resp" dangerouslySetInnerHTML={{ __html: respHtml }} />}
-    </div>
   );
 }
 

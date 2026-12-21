@@ -16,6 +16,13 @@ API local (solo 127.0.0.1):
   GET  /api/sesiones/{id}/archivos/{nombre}
   POST /api/sesiones/{id}/procesar
   POST /api/sesiones/{id}/renombrar
+  GET  /api/chats?sesion=&q=   -> historial de conversaciones con la IA
+  GET  /api/chats/{id}
+  POST /api/chats              {"texto", "sesion"?}  nueva conversación
+  POST /api/chats/{id}         {"texto"}             continuar una
+  PATCH /api/chats/{id}        {"titulo"}
+  DELETE /api/chats/{id}
+  POST /api/salir              -> cierra el agente (ícono del escritorio)
   POST /api/importar           (multipart/form-data)
   PATCH /api/sesiones/{id}
   DELETE /api/sesiones/{id}?confirmar=true
@@ -85,7 +92,7 @@ import comandos  # noqa: E402
 import consola  # noqa: E402
 import instalador  # noqa: E402
 from api_boveda import Boveda  # noqa: E402
-from nucleo import teams  # noqa: E402
+from nucleo import chat, teams  # noqa: E402
 from subida import leer_formulario  # noqa: E402
 from nucleo.config import cargar_config as _cargar, guardar_sesion  # noqa: E402
 
@@ -446,7 +453,7 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
     class H(BaseHTTPRequestHandler):
         def _bloqueado(self, path: str) -> bool:
             """Sin base abierta no se muestra ni se toca ningún dato."""
-            if not path.startswith("/api/") or path == "/api/salud" or bov.abierta():
+            if not path.startswith("/api/") or path in ("/api/salud", "/api/salir") or bov.abierta():
                 return False
             self._json(423, {"error": "Bloqueado: abre tu base de datos.", "detail": "Bloqueado"})
             return True
@@ -557,6 +564,12 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             if path == "/api/dispositivos":
                 return self._json(200, captura.obtener_lista_dispositivos())
 
+            if path == "/api/chats":
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                return self._json(200, chat.listar(base, q.get("sesion", [None])[0], q.get("q", [""])[0]))
+            if path.startswith("/api/chats/"):
+                return self._chat(lambda: chat.leer(base, path[len("/api/chats/"):]))
+
             if path == "/api/sesiones":
                 out = []
                 for sid in os.listdir(base):
@@ -591,10 +604,19 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             if not self._estatico(self.path):
                 self._json(404, {"error": "no encontrado"})
 
+        def _chat(self, accion):
+            try:
+                return self._json(200, accion())
+            except chat.ErrorChat as ex:
+                return self._json(ex.codigo, {"error": str(ex), "detail": str(ex)})
+
         def do_PATCH(self):  # noqa: N802
             path = urllib.parse.unquote(self.path).rstrip("/")
             if self._bloqueado(path):
                 return
+            if path.startswith("/api/chats/"):
+                titulo = str(self._body().get("titulo", ""))
+                return self._chat(lambda: chat.renombrar(base, path[len("/api/chats/"):], titulo))
             if path.startswith("/api/sesiones/"):
                 sid = path[len("/api/sesiones/"):]
                 if "/" in sid or not self._sid_valido(sid):
@@ -615,6 +637,16 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             query = self.path.split("?")[1] if "?" in self.path else ""
             if self._bloqueado(path):
                 return
+            if path.startswith("/api/chats/"):
+                chat_id = path[len("/api/chats/"):]
+
+                def _borrar():
+                    from nucleo.boveda import en_reposo
+                    with en_reposo():
+                        chat.borrar(base, chat_id)
+                        bov.borrar_chat(chat_id)
+                    return {"ok": True}
+                return self._chat(_borrar)
             if path.startswith("/api/sesiones/"):
                 sid = path[len("/api/sesiones/"):]
                 if "/" in sid or not self._sid_valido(sid):
@@ -624,6 +656,7 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
                 from nucleo.boveda import en_reposo
                 with en_reposo():  # sin guardados a la vez; y que no reaparezca al abrir
                     shutil.rmtree(os.path.join(base, sid))
+                    chat.borrar_de_sesion(base, sid)
                     bov.borrar(sid)
                 return self._json(200, {"ok": True})
             self._json(404, {"error": "no existe"})
@@ -674,6 +707,21 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
                 if path == "/api/importar":
                     return self._importar()
 
+                if path == "/api/salir":
+                    return self._salir()
+
+                if path == "/api/chats" or path.startswith("/api/chats/"):
+                    # exigir JSON evita que otra web del navegador gaste la IA con un formulario
+                    if "application/json" not in ct:
+                        return self._json(415, {"error": "se requiere Content-Type: application/json"})
+                    b = self._body()
+                    chat_id = path[len("/api/chats/"):] or None
+                    sesion = str(b.get("sesion") or "") or None
+                    if sesion and not chat_id and not self._sid_valido(sesion):
+                        return self._json(404, {"error": "sesión no encontrada"})
+                    return self._chat(lambda: chat.enviar(base, cfg["ia"], str(b.get("texto", "")),
+                                                          chat_id, sesion))
+
                 if path.startswith("/api/sesiones/"):
                     partes = path[len("/api/sesiones/"):].split("/")
                     sid = partes[0]
@@ -696,31 +744,6 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
                         threading.Thread(target=_renom, daemon=True).start()
                         return self._json(200, {"ok": True})
 
-                    if len(partes) == 2 and partes[1] == "preguntar":
-                        b = self._body()
-                        pregunta = str(b.get("pregunta", "")).strip()
-                        if not pregunta:
-                            return self._json(400, {"error": "pregunta vacía"})
-                        ruta = os.path.join(base, sid)
-                        contexto = ""
-                        for nombre in ["notas.md", "transcripcion.md"]:
-                            fp = os.path.join(ruta, nombre)
-                            if os.path.isfile(fp):
-                                with open(fp, encoding="utf-8") as fh:
-                                    contexto += f"\n\n--- {nombre} ---\n{fh.read()[:20000]}"
-                        if not contexto:
-                            return self._json(409, {"error": "La sesión no tiene contenido todavía. Procésala primero."})
-                        try:
-                            from nucleo.ia import completar
-                            sistema = ("Eres el asistente personal del usuario. Responde SOLO basándote "
-                                       "en el material de la sesión que se te proporciona. "
-                                       "Responde en español y en Markdown. No inventes nada.")
-                            respuesta = completar(cfg["ia"], sistema,
-                                                  f"Material de la sesión:{contexto}\n\nPregunta: {pregunta}")
-                            return self._json(200, {"respuesta": respuesta})
-                        except Exception as ex:  # noqa: BLE001
-                            return self._json(500, {"error": str(ex)})
-
                 return self._json(404, {"error": "no existe"})
 
             # ── Rutas del agente (exigen JSON para prevenir CSRF) ────
@@ -736,6 +759,16 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
                     e.modo = b["modo"]
                 return self._json(200, {"ok": True, "modo": e.modo})
             self._json(404, {"error": "no existe"})
+
+        def _salir(self):
+            """Cierre ordenado pedido por el ícono del escritorio. Solo desde este PC."""
+            host = (self.headers.get("Host") or "").split(":")[0]
+            if host not in ("127.0.0.1", "localhost") or self.headers.get("Origin"):
+                return self._json(403, {"error": "origen no permitido"})
+            if "application/json" not in (self.headers.get("Content-Type") or ""):
+                return self._json(415, {"error": "se requiere Content-Type: application/json"})
+            self._json(200, {"ok": True})
+            self.server.salir.set()
 
         def _importar(self):
             ct = self.headers.get("Content-Type", "")
@@ -816,6 +849,7 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
 
     srv = ThreadingHTTPServer(("127.0.0.1", puerto), H)
     srv.boveda = bov
+    srv.salir = threading.Event()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
@@ -872,10 +906,11 @@ def cmd_escuchar(cfg: dict, modo: str, sin_consola: bool = False):
     try:
         if sin_consola or not srv:
             print(f"  Sin consola: usa {url} o Ctrl+Alt+R/N/S. Ctrl+C para salir.")
-            while True:
+            while not (srv and srv.salir.wait(1)):
                 time.sleep(1)
-        comandos.bucle(comandos.Comandos(e, puerto, cfg["general"]["carpeta_salida"], srv.boveda.abierta),
-                       cola=lambda: len(_en_cola), abierta=srv.boveda.abierta)
+        else:
+            comandos.bucle(comandos.Comandos(e, puerto, cfg["general"]["carpeta_salida"], srv.boveda.abierta),
+                           cola=lambda: len(_en_cola), abierta=srv.boveda.abierta, salir=srv.salir)
     except (KeyboardInterrupt, EOFError):
         pass
     print("Cerrando...")

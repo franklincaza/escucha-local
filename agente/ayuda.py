@@ -22,6 +22,7 @@ COMANDOS = {
     "ver": ("sesiones", "[N]", "notas y tareas de la sesión", "ver 1"),
     "transcripcion": ("sesiones", "[N]", "texto por persona", "transcripcion 1"),
     "preguntar": ("sesiones", "N [pregunta]", "preguntar a la IA", "preguntar 1 qué me pidieron"),
+    "chat": ("sesiones", "[N|nuevo|borrar N|titulo N texto]", "conversaciones con la IA y su historial", "chat 1"),
     "hablantes": ("sesiones", "[N]", "quién aparece", "hablantes 1"),
     "renombrar": ("sesiones", 'N "Antes=Después"', "poner nombres", 'renombrar 1 "Persona 1=Jefe"'),
     "titulo": ("sesiones", "N texto", "cambiar el título", "titulo 1 Junta de equipo"),
@@ -64,7 +65,7 @@ PIDEN_DATOS = {"preguntar", "renombrar", "titulo", "tipo", "procesar", "exportar
 OPCIONES = {
     "ia": ("ollama", "claude", "groq", "openai", "ninguno"), "base": ("guardar", "restaurar", "copia", "importar"),
     "usar": ("mic", "salida"), "probar": ("mic", "salida"), "c": ("reunion", "clase"),
-    "instalar": ("todo", *PIEZAS), "ayuda": (*GRUPOS, "todo"),
+    "instalar": ("todo", *PIEZAS), "ayuda": (*GRUPOS, "todo"), "chat": ("nuevo", "borrar", "titulo"),
 }
 
 # lo que alguien escribiría cuando no sabe el nombre del comando
@@ -72,7 +73,8 @@ CLAVES = {
     "r": "rescatar grabar recuperar", "n": "grabar empezar iniciar", "s": "parar detener terminar",
     "ver": "notas tareas resumen", "desbloquear": "contraseña clave abrir entrar", "base": "respaldo copia backup",
     "usar": "microfono parlantes audio", "probar": "microfono sonido nivel", "exportar": "descargar guardar",
-    "instalar": "dependencias ffmpeg whisper ollama", "importar": "teams subir", "c": "clase reunion",
+    "chat": "historial conversacion preguntar ia",
+    "instalar": "dependencias ffmpeg whisper ollama acceso icono mcp", "importar": "teams subir", "c": "clase reunion",
 }
 
 

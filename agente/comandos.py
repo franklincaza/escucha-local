@@ -12,6 +12,8 @@ import os
 import shlex
 import shutil
 import sys
+import threading
+import time
 import urllib.parse
 import uuid
 import webbrowser
@@ -157,6 +159,7 @@ class Comandos:
         self.http = requests.Session()
         self.http.trust_env = False  # nada de proxies para 127.0.0.1
         self.lista: list[str] = []  # ids del último listado: N = posición
+        self.chats: list[str] = []  # ídem para las conversaciones
 
     # ---------------- utilidades ----------------
     def pedir(self, metodo: str, ruta: str, **kw):
@@ -349,16 +352,73 @@ class Comandos:
 
     def cmd_preguntar(self, args):
         self.necesita(args, 1, "preguntar N [pregunta]")
-        ruta = self.ruta_sesion(args[0], "/preguntar")
-        unica = " ".join(args[1:])
+        self._conversar(None, self.sid(args[0]), " ".join(args[1:]))
+
+    def cmd_chat(self, args):
+        """chat · chat N · chat nuevo [sesión] · chat borrar N · chat titulo N texto"""
+        accion = args[0].lower() if args else ""
+        if accion == "nuevo":
+            return self._conversar(None, self.sid(args[1]) if len(args) > 1 else None)
+        if accion == "borrar":
+            self.necesita(args, 2, "chat borrar N")
+            chat_id = self._chat_id(args[1])
+            if leer("Escribe 'borrar' para confirmar: ").strip().lower() != "borrar":
+                consola().print("[suave]No se borró nada.[/]")
+                return
+            self.api("DELETE", f"/api/chats/{chat_id}")
+            self.chats = []
+            return self.ok("Conversación borrada.")
+        if accion == "titulo":
+            self.necesita(args, 3, "chat titulo N nuevo título")
+            self.api("PATCH", f"/api/chats/{self._chat_id(args[1])}", {"titulo": " ".join(args[2:])})
+            return self.ok("Título actualizado.")
+        if accion.isdigit():
+            return self._conversar(self._chat_id(accion), None, " ".join(args[1:]))
+        self._listar_chats()
+
+    def _listar_chats(self):
+        chats = self.api("GET", "/api/chats")
+        self.chats = [c["id"] for c in chats]
+        if not chats:
+            consola().print("[suave]Todavía no hay conversaciones. Empieza una con: chat nuevo[/]")
+            return
+        t = Table(border_style=SUAVE, header_style=f"bold {VERDE}")
+        for col in ("N", "Conversación", "Sobre", "Mensajes", "Última vez"):
+            t.add_column(col, justify="right" if col in ("N", "Mensajes") else "left")
+        for n, c in enumerate(chats, 1):
+            t.add_row(str(n), seguro(c["titulo"]), seguro(c["sesion"] or "todas las sesiones"), str(c["n"]),
+                      time.strftime("%Y-%m-%d %H:%M", time.localtime(c["actualizado"])))
+        consola().print(t)
+
+    def _chat_id(self, ref: str) -> str:
+        if not self.chats:
+            self.chats = [c["id"] for c in self.api("GET", "/api/chats")]
+        if ref.isdigit() and 1 <= int(ref) <= len(self.chats):
+            return self.chats[int(ref) - 1]
+        raise ErrorComando("No encuentro esa conversación. Escribe 'chat' para ver los números.")
+
+    def _conversar(self, chat_id: str | None, sesion: str | None, unica: str = ""):
+        """Turnos de una conversación; queda guardada en el historial."""
+        if chat_id and not unica:
+            for m in self.api("GET", f"/api/chats/{chat_id}")["mensajes"]:
+                self._pintar_mensaje(m)
         if not unica:
             consola().print("[suave]Escribe tus preguntas; línea vacía para volver.[/]")
         while pregunta := unica or leer("pregunta> ").strip():
+            ruta = f"/api/chats/{chat_id}" if chat_id else "/api/chats"
             with consola().status("Pensando…", spinner_style=CORAL):
-                r = self.api("POST", ruta, {"pregunta": pregunta})
-            consola().print(Panel(Markdown(r["respuesta"]), border_style=VERDE))
+                r = self.api("POST", ruta, {"texto": pregunta, "sesion": sesion})
+            chat_id, self.chats = r["id"], []
+            self._pintar_mensaje(r["mensajes"][-1])
             if unica:
                 break
+
+    @staticmethod
+    def _pintar_mensaje(m: dict):
+        if m["rol"] == "user":
+            consola().print(Text(f"› {m['texto']}", style=f"bold {CORAL}"))
+        else:
+            consola().print(Panel(Markdown(m["texto"]), border_style=VERDE))
 
     def cmd_exportar(self, args):
         self.necesita(args, 2, "exportar N txt|md|json|api|srt|notas|original|medio [carpeta]")
@@ -600,7 +660,6 @@ def _barra(escucha, cola, abierta, escrito: str = ""):
     from prompt_toolkit.formatted_text import HTML
     est = escucha.estado()
     giro = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-    import time
     paso = int(time.time() * 4)
     if est["grabando"]:
         punto = "●" if paso % 4 < 3 else " "
@@ -653,11 +712,28 @@ def _teclas():
     return teclas
 
 
-def bucle(comandos: Comandos, cola, abierta) -> None:
+def _cerrar_prompt(sesion, salir: threading.Event) -> None:
+    """Cuando piden cerrar desde fuera, interrumpe la espera de teclado."""
+    salir.wait()
+
+    def interrumpir():
+        if sesion.app.is_running and not sesion.app.is_done:
+            sesion.app.exit(exception=EOFError())
+
+    while True:  # si hay un comando en curso, se espera a que vuelva el prompt
+        bucle_pt = sesion.app.loop if sesion.app.is_running else None
+        if bucle_pt:
+            bucle_pt.call_soon_threadsafe(interrumpir)
+            return
+        time.sleep(0.3)
+
+
+def bucle(comandos: Comandos, cola, abierta, salir: threading.Event | None = None) -> None:
     """Lee comandos hasta 'q'. Con terminal real: autocompletado, historial y barra en vivo."""
     ayuda.inicio(abierta())
+    salir = salir or threading.Event()
     if not interactiva():
-        while comandos.ejecutar(leer("> ")):
+        while not salir.is_set() and comandos.ejecutar(leer("> ")):
             pass
         return
 
@@ -679,11 +755,12 @@ def bucle(comandos: Comandos, cola, abierta) -> None:
                                                   "completion-menu.completion.current": "bg:#ff6b5e #000000",
                                                   "completion-menu.meta.completion": "bg:#302e2a #8c8880",
                                                   "completion-menu.meta.completion.current": "bg:#2ec4b0 #000000"}))
+    threading.Thread(target=_cerrar_prompt, args=(sesion, salir), daemon=True).start()
     with patch_stdout(raw=True):  # los logs salen encima del prompt sin romperlo
         sys.stdout, sys.stderr = estilo.SalidaColor(sys.stdout), estilo.SalidaColor(sys.stderr)
         try:
             seguir = True
-            while seguir:
+            while seguir and not salir.is_set():
                 try:
                     linea = sesion.prompt(HTML(f'<style fg="{CORAL}">●</style> <b>escucha</b> › '),
                                           bottom_toolbar=lambda: _barra(comandos.e, cola, abierta, sesion.default_buffer.text),

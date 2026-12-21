@@ -33,6 +33,9 @@ Ollama (host :11434) ← backend vía host.docker.internal
 | `agente/agente.py` | CLI (`escuchar`, `probar`, `procesar`, `importar`, `renombrar`, `dispositivos`) + clase `Escucha` + API HTTP local |
 | `agente/consola.py`, `agente/comandos.py` | estilo de la consola (Rich, logo, logs a color) y comandos interactivos (prompt_toolkit); los comandos usan la misma API HTTP local que la web: una función nueva necesita su comando |
 | `agente/ayuda.py`, `agente/instalador.py` | catálogo de comandos (todo comando nuevo va en `COMANDOS`), autocompletado con `/`; piezas instalables (`instalar`, `diagnostico`, `instalar_todo.bat`) |
+| `agente/lanzador.py` | ícono del escritorio: abre la app o la cierra con `POST /api/salir` |
+| `agente/mcp_servidor.py`, `mcp_panel.html`, `mcp_registro.py` | MCP por stdio (solo lectura, sin dependencias) sobre la API del agente; paneles con botones (MCP Apps); registro en VS Code y Claude Desktop (`instalar mcp`) |
+| `nucleo/chat.py` | chat con historial en `grabaciones/.chats/` (general o por sesión); la bóveda lo incluye |
 | `agente/captura.py` | `FuenteAudio` (búfer circular, relleno de silencio por reloj, reapertura), `VigilanteDispositivos`, backend PyAudioWPatch / soundcard, `GrabadorPantalla` (ffmpeg gdigrab), mezcla |
 | `nucleo/config.py` | `cargar_config`, `leer_sesion`, `guardar_sesion` (escritura atómica), `marcar_estado` |
 | `nucleo/procesar.py` | transcripción (faster-whisper local o API), diarización (pyannote), quitar eco, unir, salidas .md/.srt/.json |
@@ -69,7 +72,7 @@ No hay suite formal todavía (es una tarea pendiente). Mientras tanto:
 - Backend sin Whisper real: un `faster_whisper.py` falso en `PYTHONPATH` y `fastapi.testclient.TestClient(backend.api.app)`.
 - Frontend: `npm run build` debe pasar sin errores de TypeScript.
 
-Pruebas de la importación de Teams: `.venv\Scripts\python -m unittest discover tests`.
+Pruebas (Teams, consola, chat, MCP, cierre e ícono): `.venv\Scripts\python -m unittest discover tests`.
 
 ## Problemas ya resueltos (no reintroducir)
 - **PortAudio no es thread-safe al iniciar:** una sola instancia `_pa()` y `_PA_LOCK` para enumerar/abrir/cerrar. Sin eso los dispositivos se cruzaban (el mic abría la salida NVIDIA) y había `access violation`.
@@ -140,7 +143,7 @@ O desde bash: `bash scripts/setup-hooks.sh`
 - [ ] **Limpieza inicial:** borrar los archivos sueltos de la versión anterior en la raíz (`app.py`, `captura.py`, `procesar.py`, `ia.py`, `requirements.txt`, `requirements-hablantes.txt`). Ya están reemplazados por `agente/` y `nucleo/`.
 - [ ] Pruebas automáticas (pytest) con los dispositivos y Whisper falsos descritos arriba.
 - [ ] Transcripción en vivo mientras se graba (mostrar texto en el frontend).
-- [ ] Ícono en la bandeja del sistema y arranque con Windows (en vez de consola).
+- [ ] Ícono en la bandeja del sistema y arranque con Windows (en vez de consola; ya hay ícono de escritorio).
 - [ ] Exportar tareas a FOFIGEST / Outlook / Notion (el usuario ya tiene esos MCP).
 - [ ] Recordar voces entre sesiones ("este es siempre mi jefe") con embeddings de pyannote.
 - [ ] Buscar en todas las transcripciones desde el frontend.

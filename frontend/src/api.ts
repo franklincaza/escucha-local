@@ -29,6 +29,25 @@ export interface SesionDetalle extends Sesion {
   segmentos: Segmento[];
 }
 
+export interface MensajeChat {
+  rol: "user" | "assistant";
+  texto: string;
+  t: number;
+}
+
+export interface ResumenChat {
+  id: string;
+  titulo: string;
+  sesion: string | null;
+  creado: number;
+  actualizado: number;
+  n: number;
+}
+
+export interface Chat extends Omit<ResumenChat, "n"> {
+  mensajes: MensajeChat[];
+}
+
 export interface ConfigData {
   ia: { proveedor: string; base_url: string; api_key_env: string; modelo: string; max_caracteres_por_bloque: number };
   transcripcion: { motor: string; modelo_local: string; dispositivo: string };
@@ -121,9 +140,16 @@ export const api = {
     fd.append("modo", modo);
     return fetch("/api/importar", { method: "POST", body: fd }).then(json<Sesion>);
   },
-  preguntar: (id: string, pregunta: string) =>
-    fetch(`/api/sesiones/${encodeURIComponent(id)}/preguntar`, jsonPost({ pregunta }))
-      .then(json<{ respuesta: string }>),
+  chats: {
+    listar: (sesion?: string, q = "") =>
+      fetch(`/api/chats?${new URLSearchParams({ sesion: sesion ?? "", q })}`).then(jsonError<ResumenChat[]>),
+    leer: (id: string) => fetch(`/api/chats/${id}`).then(jsonError<Chat>),
+    enviar: (texto: string, id: string | null, sesion?: string) =>
+      fetch(id ? `/api/chats/${id}` : "/api/chats", jsonPost({ texto, sesion })).then(jsonError<Chat>),
+    renombrar: (id: string, titulo: string) =>
+      fetch(`/api/chats/${id}`, jsonPost({ titulo }, "PATCH")).then(jsonError<Chat>),
+    borrar: (id: string) => fetch(`/api/chats/${id}`, { method: "DELETE" }).then(jsonError<{ ok: boolean }>),
+  },
   archivo: (id: string, nombre: string) =>
     `/api/sesiones/${encodeURIComponent(id)}/archivos/${encodeURIComponent(nombre)}`,
   leerConfig: () => fetch("/api/config").then(json<ConfigData>),
