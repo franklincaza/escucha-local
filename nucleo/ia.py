@@ -77,6 +77,11 @@ def _modelo_auto(base_url: str, headers: dict) -> str:
 
 
 def completar(cfg: dict, sistema: str, usuario: str, timeout: int = 600) -> str:
+    return conversar(cfg, sistema, [{"role": "user", "content": usuario}], timeout)
+
+
+def conversar(cfg: dict, sistema: str, mensajes: list[dict], timeout: int = 600) -> str:
+    """Envía una conversación completa: [{"role": "user" | "assistant", "content": ...}]."""
     prov = cfg.get("proveedor", "ninguno")
     if prov == "openai_compatible":
         url = cfg["base_url"].rstrip("/") + "/chat/completions"
@@ -87,8 +92,7 @@ def completar(cfg: dict, sistema: str, usuario: str, timeout: int = 600) -> str:
         if not cfg.get("modelo"):
             cfg["modelo"] = _modelo_auto(cfg["base_url"], headers)
         body = {"model": cfg["modelo"], "temperature": 0.2,
-                "messages": [{"role": "system", "content": sistema},
-                             {"role": "user", "content": usuario}]}
+                "messages": [{"role": "system", "content": sistema}, *mensajes]}
         r = requests.post(url, json=body, headers=headers, timeout=timeout)
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"]
@@ -96,8 +100,7 @@ def completar(cfg: dict, sistema: str, usuario: str, timeout: int = 600) -> str:
         url = cfg.get("base_url", "https://api.anthropic.com").rstrip("/") + "/v1/messages"
         headers = {"x-api-key": _key(cfg), "anthropic-version": "2023-06-01",
                    "content-type": "application/json"}
-        body = {"model": cfg["modelo"], "max_tokens": 8000, "system": sistema,
-                "messages": [{"role": "user", "content": usuario}]}
+        body = {"model": cfg["modelo"], "max_tokens": 8000, "system": sistema, "messages": mensajes}
         r = requests.post(url, json=body, headers=headers, timeout=timeout)
         r.raise_for_status()
         return "".join(b.get("text", "") for b in r.json()["content"])

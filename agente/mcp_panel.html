@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Escucha Local</title>
+<style>
+  :root { --texto: var(--color-text-primary, light-dark(#1a1915, #ede9e1));
+          --suave: var(--color-text-secondary, light-dark(#716f6a, #9c988f));
+          --borde: var(--color-border-primary, light-dark(#e3e1dc, #3a3833)); }
+  body { margin: 0; padding: 12px; font: 14px/1.45 var(--font-sans, system-ui, sans-serif); color: var(--texto); }
+  h3 { font-size: 14px; margin: 0 0 8px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { border: 1px solid var(--borde); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; overflow-wrap: anywhere; }
+  small { color: var(--suave); display: block; }
+  .botones { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  button { font: inherit; font-size: 13px; color: inherit; background: transparent; border: 1px solid var(--borde);
+           border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #6d5ef8; }
+  button:disabled { opacity: .5; cursor: default; }
+  .tarea { margin: 4px 0; display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+  #aviso { color: var(--suave); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<main id="raiz"><small>Cargando…</small></main>
+<p id="aviso"></p>
+<script>
+"use strict";
+const raiz = document.getElementById("raiz");
+const aviso = document.getElementById("aviso");
+const pendientes = new Map();
+let siguiente = 1;
+
+// Puente con el cliente (VS Code, Claude Desktop): JSON-RPC por postMessage
+const enviar = (m) => window.parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
+function pedir(method, params) {
+  const id = siguiente++;
+  enviar({ id, method, params });
+  return new Promise((ok, mal) => pendientes.set(id, { ok, mal }));
+}
+
+// Todo el texto entra con textContent: las notas y títulos no pueden inyectar HTML
+function el(etiqueta, texto, hijos) {
+  const e = document.createElement(etiqueta);
+  if (texto) e.textContent = texto;
+  if (hijos) e.append(...hijos);
+  return e;
+}
+
+function boton(etiqueta, mensaje, alEnviar) {
+  const b = el("button", etiqueta);
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    aviso.textContent = "";
+    try {
+      const r = await pedir("ui/message", { role: "user", content: [{ type: "text", text: mensaje }] });
+      if (r && r.isError) throw new Error("rechazado");
+      if (alEnviar) alEnviar();
+    } catch {
+      b.disabled = false;
+      aviso.textContent = "Escribe en el chat: " + mensaje;
+    }
+  });
+  return b;
+}
+
+const botones = (...b) => {
+  const d = el("div", "", b);
+  d.className = "botones";
+  return d;
+};
+
+const vistas = {
+  sesiones: ({ sesiones }) => sesiones.length
+    ? el("ul", "", sesiones.map((s) => {
+        const ref = `la sesión «${s.titulo}» (id ${s.id})`;
+        return el("li", "", [
+          el("strong", s.titulo),
+          el("small", `${s.modo} · ${s.fecha} · ${s.duracion} · ${s.estado}`),
+          botones(
+            boton("Notas", `Muéstrame las notas de ${ref}.`),
+            boton("Tareas", `¿Qué tareas quedaron en ${ref}?`),
+            boton("Transcripción", `Muéstrame la transcripción de ${ref}.`)),
+        ]);
+      }))
+    : el("small", "No hay sesiones que coincidan."),
+
+  tareas: ({ grupos }) => grupos.length
+    ? el("ul", "", grupos.map((g) => el("li", "", [
+        el("strong", g.titulo),
+        el("small", g.fecha),
+        ...g.tareas.map((t) => {
+          const fila = el("div", "", [el("span", "☐ " + t),
+            boton("Ayúdame", `Ayúdame a hacer esta tarea de «${g.titulo}» (id ${g.id}): ${t}`)]);
+          fila.className = "tarea";
+          return fila;
+        }),
+      ])))
+    : el("small", "No hay tareas pendientes."),
+
+  opciones: ({ pregunta, opciones }) => {
+    const caja = el("div", "", [el("h3", pregunta)]);
+    const lista = botones(...opciones.map((o) =>
+      boton(o, o, () => lista.querySelectorAll("button").forEach((b) => (b.disabled = true)))));
+    caja.append(lista);
+    return caja;
+  },
+};
+
+function pintar(resultado) {
+  const d = resultado && resultado.structuredContent;
+  if (d && vistas[d.tipo]) raiz.replaceChildren(vistas[d.tipo](d));
+  else raiz.replaceChildren(el("small", resultado?.content?.[0]?.text || "Sin datos."));
+}
+
+function tema(contexto) {
+  if (!contexto) return;
+  if (contexto.theme) document.documentElement.style.colorScheme = contexto.theme;
+  for (const [k, v] of Object.entries(contexto.styles?.variables || {}))
+    if (v) document.documentElement.style.setProperty(k, v);
+}
+
+window.addEventListener("message", (ev) => {
+  if (ev.source !== window.parent) return;
+  const m = ev.data;
+  if (!m || m.jsonrpc !== "2.0") return;
+  if (!m.method) {
+    const p = pendientes.get(m.id);
+    if (!p) return;
+    pendientes.delete(m.id);
+    return m.error ? p.mal(m.error) : p.ok(m.result);
+  }
+  if (m.method === "ui/notifications/tool-result") pintar(m.params);
+  else if (m.method === "ui/notifications/host-context-changed") tema(m.params);
+  else if (m.id !== undefined) enviar({ id: m.id, result: {} }); // ping, resource-teardown
+});
+
+const medir = new ResizeObserver(() => {
+  enviar({ method: "ui/notifications/size-changed",
+           params: { height: Math.ceil(document.documentElement.getBoundingClientRect().height) } });
+});
+
+pedir("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "escucha-local", version: "0.3.0" },
+                         appCapabilities: {} })
+  .then((r) => {
+    tema(r.hostContext);
+    enviar({ method: "ui/notifications/initialized", params: {} });
+    medir.observe(document.documentElement); // solo después del saludo
+  });
+</script>
+</body>
+</html>

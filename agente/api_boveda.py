@@ -89,6 +89,9 @@ class Boveda:
     def borrar(self, sid: str):
         boveda.borrar(self.ruta(), self._abierta(), sid)
 
+    def borrar_chat(self, chat_id: str):
+        boveda.borrar_chat(self.ruta(), self._abierta(), chat_id)
+
     def _abierta(self) -> str:
         if not self.abierta():
             raise boveda.ErrorBoveda("Primero abre la base de datos con tu contraseña.")

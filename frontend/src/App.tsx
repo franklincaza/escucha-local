@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type EstadoBoveda, type Sesion } from "./api";
+import { Chat } from "./componentes/Chat";
 import { Desbloqueo } from "./componentes/Desbloqueo";
 import { Configuracion } from "./componentes/Configuracion";
 import { MarcoAcceso } from "./componentes/MarcoAcceso";
@@ -41,8 +42,8 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
     const h = location.hash.slice(1);
     return h && !h.startsWith("/") ? h : null;
   });
-  const [pagina, setPagina] = useState<"sesiones" | "config">(() =>
-    location.hash === "#/config" ? "config" : "sesiones"
+  const [pagina, setPagina] = useState<"sesiones" | "chat" | "config">(() =>
+    location.hash === "#/config" ? "config" : location.hash === "#/chat" ? "chat" : "sesiones"
   );
   const [backendOk, setBackendOk] = useState(true);
 
@@ -65,7 +66,7 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
   }, [recargar]);
 
   useEffect(() => {
-    if (pagina === "config") location.hash = "/config";
+    if (pagina !== "sesiones") location.hash = `/${pagina}`;
     else if (sel) location.hash = sel;
     else location.hash = "";
   }, [pagina, sel]);
@@ -87,6 +88,9 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
           <button className={pagina === "sesiones" ? "on" : ""} onClick={() => setPagina("sesiones")}>
             Sesiones
           </button>
+          <button className={pagina === "chat" ? "on" : ""} onClick={() => setPagina("chat")}>
+            Chat
+          </button>
           <button className={pagina === "config" ? "on" : ""} onClick={() => setPagina("config")}>
             Configuración
           </button>
@@ -97,6 +101,8 @@ function Principal({ alBloquear }: { alBloquear: () => void }) {
 
       {pagina === "config" ? (
         <Configuracion />
+      ) : pagina === "chat" ? (
+        <Chat titulos={Object.fromEntries(sesiones.map((s) => [s.id, s.titulo]))} />
       ) : (
         <>
           <Grabadora
