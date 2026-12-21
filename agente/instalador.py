@@ -16,6 +16,8 @@ from typing import Callable
 
 from rich.table import Table
 
+import lanzador
+import mcp_registro
 from consola import SUAVE, VERDE, consola, seguro
 from nucleo.config import RAIZ
 
@@ -104,6 +106,12 @@ PIEZAS = [
     Pieza("web", "la interfaz en el navegador", "~100 MB en el proyecto", True,
           lambda c: os.path.isfile(os.path.join(RAIZ, "frontend", "dist", "index.html")), lambda c: _npm()),
     Pieza("whisper", "modelo de transcripción", "145 MB a 1.6 GB en modelos/", True, _hay_whisper, _bajar_whisper),
+    Pieza("acceso", "ícono en el escritorio para abrir y cerrar", "nada", True,
+          lambda c: sys.platform != "win32" or os.path.isfile(lanzador.ruta_acceso()),
+          lambda c: [([sys.executable, lanzador.__file__, "--crear-acceso"], RAIZ)]),
+    Pieza("mcp", "consultar desde VS Code (Copilot) y Claude Desktop", "nada", False,
+          lambda c: mcp_registro.registrado(),
+          lambda c: [([sys.executable, "-m", "mcp_registro"], os.path.join(RAIZ, "agente"))]),
     Pieza("hablantes", "separar quién habla (necesita HF_TOKEN)", "~2 GB en el proyecto", False,
           lambda c: _modulos("pyannote.audio"), lambda c: _pip("requirements-hablantes.txt")),
     Pieza("ollama", "notas con IA en tu PC", "~1 GB en C:", False,
@@ -142,7 +150,7 @@ def diagnostico(cfg: dict) -> list[str]:
 
 def correr(comando: list[str], carpeta: str) -> bool:
     """Ejecuta un paso y muestra su salida con el formato de la consola."""
-    entorno = {**os.environ, "PYTHONUTF8": "1", "npm_config_cache": os.path.join(RAIZ, "tmp", "npm")}
+    entorno = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": RAIZ, "npm_config_cache": os.path.join(RAIZ, "tmp", "npm")}
     try:
         with subprocess.Popen(comando, cwd=carpeta, env=entorno, stdin=subprocess.DEVNULL, text=True,
                               encoding="utf-8", errors="replace",

@@ -110,4 +110,5 @@ powershell -NoLogo -NoProfile -Command "& { $l = '  ' + ('-' * 56); Write-Host '
 echo.
 powershell -NoLogo -NoProfile -Command "Write-Host '  El agente se detuvo. Cierra esta ventana o presiona una tecla.' -ForegroundColor DarkGray"
 echo.
-pause
+rem Abierta desde el icono del escritorio: la ventana se cierra sola
+if not defined ESCUCHA_ATAJO pause

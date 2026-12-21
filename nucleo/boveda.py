@@ -14,6 +14,7 @@ import threading
 import time
 from contextlib import contextmanager
 
+from nucleo import chat
 from nucleo.config import leer_sesion
 
 EXTENSION = ".escucha"
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS archivos (
     sesion TEXT, nombre TEXT, mtime REAL, PRIMARY KEY (sesion, nombre));
 CREATE TABLE IF NOT EXISTS trozos (
     sesion TEXT, nombre TEXT, n INTEGER, datos BLOB, PRIMARY KEY (sesion, nombre, n));
+CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, sesion TEXT, actualizado REAL, datos TEXT);
 """
 
 
@@ -93,6 +95,8 @@ def guardar(ruta: str, clave: str, base: str) -> int:
     """Copia a la bóveda las sesiones nuevas o modificadas. No borra las que falten en este PC."""
     guardadas = 0
     with _abrir(ruta, clave) as con:
+        con.executescript(_ESQUEMA)  # las bóvedas anteriores no tienen la tabla de chats
+        _guardar_chats(con, base)
         for sid in sorted(os.listdir(base)):
             carpeta = os.path.join(base, sid)
             if not _SID_OK.match(sid) or not os.path.isfile(os.path.join(carpeta, "sesion.json")):
@@ -125,10 +129,41 @@ def guardar(ruta: str, clave: str, base: str) -> int:
     return guardadas
 
 
+def _guardar_chats(con, base: str) -> None:
+    previos = dict(con.execute("SELECT id, actualizado FROM chats").fetchall())
+    with con:
+        for c in chat.todos(base):
+            if previos.get(c["id"], -1) < c["actualizado"]:
+                con.execute("INSERT OR REPLACE INTO chats VALUES (?,?,?,?)",
+                            (c["id"], c.get("sesion"), c["actualizado"], json.dumps(c, ensure_ascii=False)))
+
+
+def _restaurar_chats(con, base: str) -> None:
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE name='chats'").fetchone():
+        return
+    carpeta = os.path.join(base, chat.CARPETA)
+    for chat_id, datos in con.execute("SELECT id, datos FROM chats").fetchall():
+        destino = os.path.join(carpeta, f"{chat_id}.json")
+        if not re.fullmatch(r"[0-9a-f]{32}", chat_id) or os.path.exists(destino):
+            continue
+        os.makedirs(carpeta, exist_ok=True)
+        with open(destino, "w", encoding="utf-8") as f:
+            f.write(datos)
+
+
+def borrar_chat(ruta: str, clave: str, chat_id: str) -> None:
+    with _abrir(ruta, clave) as con, con:
+        if con.execute("SELECT 1 FROM sqlite_master WHERE name='chats'").fetchone():
+            con.execute("DELETE FROM chats WHERE id=?", (chat_id,))
+
+
 def borrar(ruta: str, clave: str, sid: str) -> None:
     """Quita una sesión de la bóveda (al borrarla en la app)."""
     with _abrir(ruta, clave) as con, con:
-        for tabla, columna in (("trozos", "sesion"), ("archivos", "sesion"), ("sesiones", "id")):
+        tablas = [("trozos", "sesion"), ("archivos", "sesion"), ("sesiones", "id")]
+        if con.execute("SELECT 1 FROM sqlite_master WHERE name='chats'").fetchone():
+            tablas.append(("chats", "sesion"))
+        for tabla, columna in tablas:
             con.execute(f"DELETE FROM {tabla} WHERE {columna}=?", (sid,))
 
 
@@ -141,6 +176,7 @@ def restaurar(ruta: str, clave: str, base: str) -> int:
     """Extrae a grabaciones/ las sesiones que no existan. Nunca sobrescribe una local."""
     restauradas = 0
     with _abrir(ruta, clave) as con:
+        _restaurar_chats(con, base)
         for (sid,) in con.execute("SELECT id FROM sesiones").fetchall():
             destino = os.path.join(base, sid)
             if not _nombre_seguro(sid) or os.path.exists(destino):
