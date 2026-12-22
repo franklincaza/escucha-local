@@ -41,7 +41,8 @@ Ollama (host :11434) ← backend vía host.docker.internal
 | `nucleo/procesar.py` | transcripción (faster-whisper local o API), diarización (pyannote), quitar eco, unir, salidas .md/.srt/.json |
 | `nucleo/teams.py` | importa transcripciones de Teams (`.vtt`/`.docx`) como sesiones sin audio (`fuente = "teams"`); `agente/subida.py` lee el multipart (Python 3.13 no tiene `cgi`) |
 | `nucleo/boveda.py`, `agente/api_boveda.py` | historial portátil cifrado (`.escucha`, SQLCipher); la contraseña solo en memoria; nunca sobrescribe sesiones locales; sin base abierta el agente no captura (`Escucha.activar`) y `/api/*` responde 423 |
-| `nucleo/ia.py` | prompts `reunion`/`clase`, proveedores `ninguno` / `openai_compatible` / `anthropic`, resumen por bloques |
+| `nucleo/ia.py` | prompts `reunion`/`clase`, proveedores `ninguno` / `openai_compatible` / `anthropic`, resumen por bloques; `listar_modelos` y `probar` para la pantalla Configuración |
+| `agente/ia_ajustes.py` | la llave de la IA se pega en la web y se escribe en `.env` (nunca se devuelve a la web); endpoints `/api/ia/llave\|modelos\|probar` |
 | `backend/api.py` | FastAPI: sesiones, detalle, archivos, procesar, renombrar, editar, borrar, importar |
 | `frontend/src/` | `App.tsx`, `componentes/Grabadora.tsx` (habla con el agente), `ListaSesiones.tsx`, `DetalleSesion.tsx` |
 | `claude-config/` | fuente versionada de `.claude/` (permisos y comandos). `configurar_claude_code.bat` la copia; si cambias `.claude/`, actualiza también esta carpeta |

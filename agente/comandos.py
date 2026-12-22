@@ -36,6 +36,8 @@ PRESETS_IA = {  # los mismos de la pantalla Configuración
     "claude": ("anthropic", "https://api.anthropic.com", "ANTHROPIC_API_KEY", "claude-sonnet-5-5"),
     "groq": ("openai_compatible", "https://api.groq.com/openai/v1", "GROQ_API_KEY", "llama-3.3-70b-versatile"),
     "openai": ("openai_compatible", "https://api.openai.com/v1", "OPENAI_API_KEY", "gpt-4o-mini"),
+    "azure": ("openai_compatible", "https://TU-RECURSO.openai.azure.com/openai/v1", "AZURE_OPENAI_API_KEY", ""),
+    "litellm": ("openai_compatible", "http://localhost:4000/v1", "LITELLM_API_KEY", ""),
     "ninguno": ("ninguno", "", "", ""),
 }
 
@@ -579,12 +581,42 @@ class Comandos:
         return "" if texto in ('""', "vacio", "vacío") else texto
 
     def cmd_ia(self, args):
-        preset = PRESETS_IA.get(args[0].lower() if args else "")
+        sub = args[0].lower() if args else ""
+        if sub in ("probar", "modelos", "llave"):
+            return self._ia_extra(sub, args[1:])
+        preset = PRESETS_IA.get(sub)
         if not preset:
-            raise ErrorComando("Uso: ia " + "|".join(PRESETS_IA))
+            raise ErrorComando("Uso: ia " + "|".join(PRESETS_IA) + "|probar|modelos|llave")
         claves = ("proveedor", "base_url", "api_key_env", "modelo")
         self.api("POST", "/api/config", {"ia": dict(zip(claves, preset))})
         self.ok(f"IA: {args[0].lower()}")
+        if sub == "azure":
+            consola().print("[suave]Falta tu recurso y tu despliegue: config ia.base_url https://MI-RECURSO.openai.azure.com/openai/v1"
+                            " · config ia.modelo NOMBRE-DEL-DESPLIEGUE · ia llave[/]")
+
+    def _ia_extra(self, sub: str, args: list[str]) -> None:
+        """ia probar | ia modelos | ia llave [valor]: lo mismo que la pantalla Configuración."""
+        ia = self.api("GET", "/api/config")["ia"]
+        if sub == "llave":
+            if ia["proveedor"] == "ninguno":
+                raise ErrorComando("Primero elige un proveedor: ia claude, ia groq, ia openai…")
+            if not ia["api_key_env"]:
+                raise ErrorComando("Este proveedor no usa llave (es local).")
+            valor = args[0] if args else leer_clave(f"Llave de {ia['api_key_env']} (vacío = borrar): ")
+            self.api("POST", "/api/ia/llave", {"nombre": ia["api_key_env"], "llave": valor})
+            self.ok("Llave guardada." if valor else "Llave borrada.")
+        elif sub == "modelos":
+            r = self.api("POST", "/api/ia/modelos", {})
+            if not r["ok"]:
+                raise ErrorComando(r["mensaje"])
+            for n, m in enumerate(r["modelos"], 1):
+                consola().print(f"  [coral]{n}[/] {seguro(m)}")
+            consola().print("[suave]Para usar uno: config ia.modelo NOMBRE[/]")
+        else:
+            r = self.api("POST", "/api/ia/probar", {})
+            if not r["ok"]:
+                raise ErrorComando(r["mensaje"])
+            self.ok(f"{r['mensaje']} ({r['modelo'] or 'sin modelo'}, {r['ms']} ms)")
 
     def _dispositivos(self) -> tuple[list[str], list[str]]:
         d = self.api("GET", "/api/dispositivos")
