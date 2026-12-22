@@ -41,7 +41,7 @@ COMANDOS = {
     "instalar": ("instalar", "[todo|pieza]", "instalar lo que falte", "instalar todo"),
     "diagnostico": ("instalar", "", "qué está instalado y qué falta", "diagnostico"),
     "config": ("ajustes", "[sec.clave valor]", "ver o cambiar la configuración", "config general.idioma es"),
-    "ia": ("ajustes", "ollama|claude|groq|openai|ninguno", "elegir el proveedor de IA", "ia ollama"),
+    "ia": ("ajustes", "ollama|claude|groq|openai|azure|litellm|ninguno|probar|modelos|llave", "elegir proveedor, guardar la llave y probar la IA", "ia claude"),
     "dispositivos": ("ajustes", "", "micrófonos y salidas disponibles", "dispositivos"),
     "usar": ("ajustes", "mic|salida N|todos|defecto", "elegir micrófono o salida", "usar salida todos"),
     "probar": ("ajustes", "mic|salida [N]", "medir el nivel durante 3 s", "probar mic"),
@@ -63,7 +63,7 @@ PIDEN_DATOS = {"preguntar", "renombrar", "titulo", "tipo", "procesar", "exportar
                "crear-base", "ia", "usar", "probar"}
 
 OPCIONES = {
-    "ia": ("ollama", "claude", "groq", "openai", "ninguno"), "base": ("guardar", "restaurar", "copia", "importar"),
+    "ia": ("ollama", "claude", "groq", "openai", "azure", "litellm", "ninguno", "probar", "modelos", "llave"), "base": ("guardar", "restaurar", "copia", "importar"),
     "usar": ("mic", "salida"), "probar": ("mic", "salida"), "c": ("reunion", "clase"),
     "instalar": ("todo", *PIEZAS), "ayuda": (*GRUPOS, "todo"), "chat": ("nuevo", "borrar", "titulo"),
 }

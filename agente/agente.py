@@ -90,9 +90,10 @@ if os.path.isfile(_env_path):
 import captura  # noqa: E402
 import comandos  # noqa: E402
 import consola  # noqa: E402
+import ia_ajustes  # noqa: E402
 import instalador  # noqa: E402
 from api_boveda import Boveda  # noqa: E402
-from nucleo import chat, teams  # noqa: E402
+from nucleo import chat, ia, teams  # noqa: E402
 from subida import leer_formulario  # noqa: E402
 from nucleo.config import cargar_config as _cargar, guardar_sesion  # noqa: E402
 
@@ -551,8 +552,9 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
 
             if path == "/api/config":
                 return self._json(200, {
-                    "ia": {k: cfg["ia"].get(k, "") for k in
-                           ["proveedor", "base_url", "api_key_env", "modelo", "max_caracteres_por_bloque"]},
+                    "ia": {**{k: cfg["ia"].get(k, "") for k in
+                              ["proveedor", "base_url", "api_key_env", "modelo", "max_caracteres_por_bloque"]},
+                           "llave_guardada": ia_ajustes.hay_llave(cfg["ia"].get("api_key_env", ""))},
                     "transcripcion": {k: cfg["transcripcion"].get(k, "") for k in
                                       ["motor", "modelo_local", "dispositivo"]},
                     "general": {k: cfg["general"].get(k) for k in
@@ -661,6 +663,28 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
                 return self._json(200, {"ok": True})
             self._json(404, {"error": "no existe"})
 
+        def _ia_ajustes(self, path: str, b: dict):
+            """Llave, modelos y prueba de conexión de la IA, con lo que hay en la pantalla (aún sin guardar)."""
+            def texto(k: str) -> str:
+                return str(b.get(k) or "").strip()
+
+            if path == "/api/ia/llave":
+                try:
+                    ia_ajustes.guardar_llave(os.path.join(RAIZ, ".env"), texto("nombre"), texto("llave"))
+                except ValueError as ex:
+                    return self._json(400, {"error": str(ex)})
+                return self._json(200, {"ok": True, "llave_guardada": ia_ajustes.hay_llave(texto("nombre"))})
+            borrador = {**cfg["ia"], **{k: texto(k) for k in ("proveedor", "base_url", "api_key_env", "modelo")
+                                        if k in b}}
+            if texto("llave"):
+                borrador["_llave"] = texto("llave")
+            if path == "/api/ia/modelos":
+                try:
+                    return self._json(200, {"ok": True, "modelos": ia.listar_modelos(borrador)})
+                except ia.ErrorIA as ex:
+                    return self._json(200, {"ok": False, "modelos": [], "mensaje": str(ex)})
+            return self._json(200, ia.probar(borrador))
+
         def do_POST(self):  # noqa: N802
             path = urllib.parse.unquote(self.path).rstrip("/")
 
@@ -695,6 +719,12 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
                     if "audio" in b:
                         captura.reiniciar_audio()  # aplica el dispositivo elegido sin reiniciar
                     return self._json(200, {"ok": True})
+
+                if path in ("/api/ia/llave", "/api/ia/modelos", "/api/ia/probar"):
+                    # exigir JSON evita que otra web del navegador toque tus llaves o gaste tu IA
+                    if "application/json" not in ct:
+                        return self._json(415, {"error": "se requiere Content-Type: application/json"})
+                    return self._ia_ajustes(path, self._body())
 
                 if path == "/api/dispositivos/probar":
                     b = self._body()

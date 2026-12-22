@@ -235,6 +235,23 @@ audio.reproductor { background: transparent; height: 40px; }
 .cfg-docs ul, .cfg-docs ol { margin: 0 0 10px; padding-left: 20px; }
 .cfg-docs li { margin: 4px 0; font-size: 13.5px; }
 
+/* configuración de la IA */
+.ia-tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.ia-tarjeta { display: grid; gap: 4px; align-content: start; text-align: left; padding: 12px 14px; cursor: pointer;
+  border: 1px solid var(--borde); border-radius: var(--radio-sm); background: var(--panel); color: var(--texto); font: inherit; }
+.ia-tarjeta:hover { border-color: var(--suave); }
+.ia-tarjeta.activa { border-color: var(--acento-2); box-shadow: 0 0 0 2px rgb(109 94 248 / 22%); }
+.ia-tarjeta strong { font-size: 14px; }
+.ia-tarjeta span { font-size: 12px; color: var(--suave); }
+.ia-tarjeta em { font-style: normal; font-size: 11px; font-weight: 600; }
+.ia-tarjeta em.local { color: var(--ok); }
+.ia-tarjeta em.nube { color: var(--aviso); }
+.ia-llave { display: flex; gap: 8px; align-items: center; }
+.ia-llave input, .ia-llave select { flex: 1; min-width: 0; }
+.ia-avanzado { margin-top: 14px; }
+.ia-avanzado summary { cursor: pointer; font-size: 13px; color: var(--suave); margin-bottom: 10px; }
+.cfg-campo a { font-weight: 400; font-size: 12px; margin-left: 6px; color: var(--acento-2); }
+
 /* chat con la IA */
 .chat { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr); border-top: 1px solid var(--borde); background: var(--panel); }
 .chat.en-sesion { height: 65vh; min-height: 420px; border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; grid-template-columns: 220px minmax(0, 1fr); }

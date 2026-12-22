@@ -54,13 +54,33 @@ fechas, cifras y decisiones. No resumas en exceso: estas notas se combinarán de
 # ---------------------------------------------------------------------
 #  Llamadas
 # ---------------------------------------------------------------------
+def _es_local(cfg: dict) -> bool:
+    return any(h in cfg.get("base_url", "") for h in ("localhost", "127.0.0.1", "host.docker.internal"))
+
+
+def _cabeceras_openai(cfg: dict) -> dict:
+    """Authorization: Bearer para casi todos; Azure acepta además (y a veces pide) la cabecera api-key."""
+    headers = {"Content-Type": "application/json"}
+    k = _key(cfg)
+    if k:
+        headers["Authorization"] = f"Bearer {k}"
+        if "azure.com" in cfg.get("base_url", ""):
+            headers["api-key"] = k
+    return headers
+
+
 def _key(cfg):
+    if cfg.get("_llave"):  # llave escrita en la web y todavía sin guardar (prueba de conexión)
+        return cfg["_llave"]
     nombre = cfg.get("api_key_env", "")
     if not nombre:
         return ""
     k = os.environ.get(nombre, "")
+    if not k and _es_local(cfg):
+        return ""  # un servidor en tu PC (LiteLLM, LM Studio…) puede no pedir llave
     if not k:
-        raise RuntimeError(f"Falta la variable de entorno {nombre} con tu API key.")
+        raise ErrorIA(f"Falta la llave de API ({nombre}). Pégala en Configuración → Inteligencia Artificial "
+                      "(o usa el comando: ia llave).")
     return k
 
 
@@ -85,10 +105,7 @@ def conversar(cfg: dict, sistema: str, mensajes: list[dict], timeout: int = 600)
     prov = cfg.get("proveedor", "ninguno")
     if prov == "openai_compatible":
         url = cfg["base_url"].rstrip("/") + "/chat/completions"
-        headers = {"Content-Type": "application/json"}
-        k = _key(cfg)
-        if k:
-            headers["Authorization"] = f"Bearer {k}"
+        headers = _cabeceras_openai(cfg)
         if not cfg.get("modelo"):
             cfg["modelo"] = _modelo_auto(cfg["base_url"], headers)
         body = {"model": cfg["modelo"], "temperature": 0.2,
@@ -105,6 +122,84 @@ def conversar(cfg: dict, sistema: str, mensajes: list[dict], timeout: int = 600)
         r.raise_for_status()
         return "".join(b.get("text", "") for b in r.json()["content"])
     raise ValueError(f"Proveedor de IA desconocido: {prov}")
+
+
+# ---------------------------------------------------------------------
+#  Ajustes desde la web: ver modelos y probar la conexión
+# ---------------------------------------------------------------------
+class ErrorIA(RuntimeError):
+    """Error explicado en español, listo para mostrar al usuario."""
+
+
+def _explicar(ex: Exception, cfg: dict) -> ErrorIA:
+    if isinstance(ex, ErrorIA):
+        return ex
+    if isinstance(ex, requests.exceptions.ConnectionError):
+        return ErrorIA(f"No pude conectar con {cfg.get('base_url', '')}. "
+                       + ("¿Está abierto Ollama (o tu servidor local)?" if _es_local(cfg) else "Revisa la URL y tu internet."))
+    if isinstance(ex, requests.exceptions.Timeout):
+        return ErrorIA("El servicio tardó demasiado en responder.")
+    if isinstance(ex, requests.exceptions.HTTPError) and ex.response is not None:
+        c = ex.response.status_code
+        if c in (401, 403):
+            return ErrorIA("La llave fue rechazada. Revisa que sea correcta y que tenga permisos.")
+        if c == 404:
+            return ErrorIA("No encontré esa dirección o ese modelo (error 404). Revisa la URL base y el modelo "
+                           "(en Azure, el nombre del despliegue y que la URL termine en /openai/v1).")
+        if c == 429:
+            return ErrorIA("Demasiadas peticiones o sin saldo (error 429). Revisa tu cuenta en el proveedor.")
+        return ErrorIA(f"El proveedor respondió con error {c}.")
+    return ErrorIA(str(ex) or ex.__class__.__name__)
+
+
+def listar_modelos(cfg: dict) -> list[str]:
+    """Modelos que ofrece el proveedor (para elegirlos en una lista en vez de escribirlos)."""
+    prov = cfg.get("proveedor", "ninguno")
+    try:
+        if prov == "openai_compatible" and not cfg.get("base_url"):
+            raise ErrorIA("Escribe primero la dirección (URL) de tu servicio.")
+        if prov == "openai_compatible":
+            headers = _cabeceras_openai(cfg)
+            r = requests.get(cfg["base_url"].rstrip("/") + "/models", headers=headers, timeout=10)
+            r.raise_for_status()
+            datos = r.json().get("data", [])
+        elif prov == "anthropic":
+            headers = {"x-api-key": _key(cfg), "anthropic-version": "2023-06-01"}
+            r = requests.get(cfg.get("base_url", "https://api.anthropic.com").rstrip("/") + "/v1/models",
+                             headers=headers, params={"limit": 100}, timeout=10)
+            r.raise_for_status()
+            datos = r.json().get("data", [])
+        else:
+            return []
+    except Exception as ex:  # noqa: BLE001
+        raise _explicar(ex, cfg) from None
+    return sorted(m["id"] for m in datos if "embed" not in m["id"].lower())
+
+
+def probar(cfg: dict) -> dict:
+    """Pide una respuesta mínima al modelo. Devuelve {ok, mensaje, modelo, ms}."""
+    import time
+    prov = cfg.get("proveedor", "ninguno")
+    if prov == "ninguno":
+        return {"ok": True, "mensaje": "Sin IA: las notas se hacen por reglas, no hace falta probar nada.",
+                "modelo": "", "ms": 0}
+    if prov == "openai_compatible" and not cfg.get("base_url"):
+        return {"ok": False, "mensaje": "Escribe primero la dirección (URL) de tu servicio.", "modelo": "", "ms": 0}
+    if prov == "openai_compatible" and "azure.com" in cfg.get("base_url", "") and not cfg.get("modelo"):
+        return {"ok": False, "mensaje": "En Azure escribe el nombre de tu despliegue en «Modelo».", "modelo": "", "ms": 0}
+    cfg = dict(cfg)  # conversar() rellena "modelo" si va vacío; no lo guardamos
+    try:
+        if prov == "anthropic" and not cfg.get("modelo"):
+            raise ErrorIA("Elige un modelo para Claude.")
+        t0 = time.time()
+        conversar(cfg, "Responde solo con la palabra: listo", [{"role": "user", "content": "¿Funcionas?"}], timeout=90)
+    except Exception as ex:  # noqa: BLE001
+        if isinstance(ex, RuntimeError) and "No hay modelos" in str(ex):
+            return {"ok": False, "mensaje": "Ollama está abierto pero no tiene modelos. "
+                    "Descarga uno: ollama pull llama3.1:8b", "modelo": "", "ms": 0}
+        return {"ok": False, "mensaje": str(_explicar(ex, cfg)), "modelo": cfg.get("modelo", ""), "ms": 0}
+    return {"ok": True, "mensaje": "Conexión correcta: el modelo respondió.", "modelo": cfg.get("modelo", ""),
+            "ms": int((time.time() - t0) * 1000)}
 
 
 def _bloques(texto: str, maximo: int) -> list[str]:

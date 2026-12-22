@@ -49,10 +49,25 @@ export interface Chat extends Omit<ResumenChat, "n"> {
 }
 
 export interface ConfigData {
-  ia: { proveedor: string; base_url: string; api_key_env: string; modelo: string; max_caracteres_por_bloque: number };
+  ia: { proveedor: string; base_url: string; api_key_env: string; modelo: string; max_caracteres_por_bloque: number; llave_guardada?: boolean };
   transcripcion: { motor: string; modelo_local: string; dispositivo: string };
   general: { idioma: string; minutos_buffer: number; modo_por_defecto: string };
   audio: { microfono: string; parlantes: string; quitar_eco: boolean; grabar_microfono: boolean; grabar_sistema: boolean };
+}
+
+export interface BorradorIA {
+  proveedor: string;
+  base_url: string;
+  api_key_env: string;
+  modelo: string;
+  llave?: string; // solo para probar sin guardar
+}
+
+export interface ResultadoIA {
+  ok: boolean;
+  mensaje: string;
+  modelo: string;
+  ms: number;
 }
 
 export interface EstadoBoveda {
@@ -155,6 +170,13 @@ export const api = {
   leerConfig: () => fetch("/api/config").then(json<ConfigData>),
   guardarConfig: (cambios: Record<string, Record<string, unknown>>) =>
     fetch("/api/config", jsonPost(cambios)).then(json<{ ok: boolean }>),
+  ia: {
+    guardarLlave: (nombre: string, llave: string) =>
+      fetch("/api/ia/llave", jsonPost({ nombre, llave })).then(jsonError<{ ok: boolean; llave_guardada: boolean }>),
+    modelos: (b: BorradorIA) =>
+      fetch("/api/ia/modelos", jsonPost(b)).then(jsonError<{ ok: boolean; modelos: string[]; mensaje?: string }>),
+    probar: (b: BorradorIA) => fetch("/api/ia/probar", jsonPost(b)).then(jsonError<ResultadoIA>),
+  },
   boveda: {
     estado: () => fetch("/api/boveda").then(json<EstadoBoveda>),
     bloqueo: () => fetch("/api/boveda/bloqueo").then(json<EstadoBoveda>),
