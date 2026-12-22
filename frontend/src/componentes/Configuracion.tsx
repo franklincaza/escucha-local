@@ -1,13 +1,39 @@
 import { useEffect, useState } from "react";
-import { api, type ConfigData, type ListaDispositivos, type ResultadoPrueba } from "../api";
+import { api, type BorradorIA, type ConfigData, type ListaDispositivos, type ResultadoPrueba } from "../api";
 import { Boveda } from "./Boveda";
 
-const PRESETS_IA = [
-  { nombre: "Ollama (local)", proveedor: "openai_compatible", base_url: "http://localhost:11434/v1", api_key_env: "", modelo: "" },
-  { nombre: "Claude", proveedor: "anthropic", base_url: "https://api.anthropic.com", api_key_env: "ANTHROPIC_API_KEY", modelo: "claude-sonnet-5-5" },
-  { nombre: "Groq", proveedor: "openai_compatible", base_url: "https://api.groq.com/openai/v1", api_key_env: "GROQ_API_KEY", modelo: "llama-3.3-70b-versatile" },
-  { nombre: "OpenAI", proveedor: "openai_compatible", base_url: "https://api.openai.com/v1", api_key_env: "OPENAI_API_KEY", modelo: "gpt-4o-mini" },
-  { nombre: "Sin IA", proveedor: "ninguno", base_url: "", api_key_env: "", modelo: "" },
+type PresetIA = {
+  id: string; nombre: string; detalle: string; nube: boolean | null; llaveUrl: string;
+  proveedor: string; base_url: string; api_key_env: string; modelo: string;
+  pideUrl?: boolean; urlEjemplo?: string; llaveOpcional?: boolean; modeloEscrito?: string;
+  coincide: (v: { proveedor: string; base_url: string }) => boolean;
+};
+
+const PRESETS_IA: PresetIA[] = [
+  { id: "ollama", nombre: "Ollama (local)", detalle: "Gratis y privado. Necesita Ollama abierto.", nube: false, llaveUrl: "",
+    proveedor: "openai_compatible", base_url: "http://localhost:11434/v1", api_key_env: "", modelo: "",
+    coincide: v => v.base_url.includes(":11434") },
+  { id: "claude", nombre: "Claude", detalle: "Notas de alta calidad con Anthropic.", nube: true, llaveUrl: "https://console.anthropic.com/settings/keys",
+    proveedor: "anthropic", base_url: "https://api.anthropic.com", api_key_env: "ANTHROPIC_API_KEY", modelo: "claude-sonnet-5-5",
+    coincide: v => v.proveedor === "anthropic" },
+  { id: "groq", nombre: "Groq", detalle: "Muy rápido, con plan gratuito limitado.", nube: true, llaveUrl: "https://console.groq.com/keys",
+    proveedor: "openai_compatible", base_url: "https://api.groq.com/openai/v1", api_key_env: "GROQ_API_KEY", modelo: "llama-3.3-70b-versatile",
+    coincide: v => v.base_url.includes("groq.com") },
+  { id: "openai", nombre: "OpenAI", detalle: "Modelos GPT de OpenAI.", nube: true, llaveUrl: "https://platform.openai.com/api-keys",
+    proveedor: "openai_compatible", base_url: "https://api.openai.com/v1", api_key_env: "OPENAI_API_KEY", modelo: "gpt-4o-mini",
+    coincide: v => v.base_url.includes("api.openai.com") },
+  { id: "azure", nombre: "Azure AI Foundry", detalle: "Los modelos que desplegaste en tu cuenta de Azure.", nube: true, llaveUrl: "https://ai.azure.com",
+    proveedor: "openai_compatible", base_url: "", api_key_env: "AZURE_OPENAI_API_KEY", modelo: "",
+    pideUrl: true, urlEjemplo: "https://TU-RECURSO.openai.azure.com/openai/v1",
+    modeloEscrito: "Nombre de tu despliegue (el que pusiste al desplegar el modelo en Foundry)",
+    coincide: v => v.base_url.includes("azure.com") },
+  { id: "litellm", nombre: "LiteLLM", detalle: "Tu proxy o gateway con varios modelos detrás.", nube: null, llaveUrl: "",
+    proveedor: "openai_compatible", base_url: "http://localhost:4000/v1", api_key_env: "LITELLM_API_KEY", modelo: "",
+    pideUrl: true, urlEjemplo: "http://localhost:4000/v1", llaveOpcional: true,
+    coincide: v => v.base_url.includes(":4000") || v.base_url.toLowerCase().includes("litellm") },
+  { id: "ninguno", nombre: "Sin IA", detalle: "Solo reglas: tareas y fechas, sin resumen.", nube: false, llaveUrl: "",
+    proveedor: "ninguno", base_url: "", api_key_env: "", modelo: "",
+    coincide: v => v.proveedor === "ninguno" },
 ];
 
 const WHISPER = [
@@ -87,53 +113,211 @@ function IA({ inicial, guardando, exito, onGuardar }: {
   inicial: ConfigData["ia"]; guardando: boolean; exito: boolean;
   onGuardar: (v: Record<string, unknown>) => void;
 }) {
-  const [v, setV] = useState({ ...inicial });
+  const { llave_guardada, ...base } = inicial;
+  const [v, setV] = useState({ ...base });
+  const [guardada, setGuardada] = useState(!!llave_guardada);
+  const [llave, setLlave] = useState("");
+  const [ver, setVer] = useState(false);
+  const [modelos, setModelos] = useState<string[]>([]);
+  const [buscando, setBuscando] = useState(false);
+  const [probando, setProbando] = useState(false);
+  const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
   const s = (k: string, val: unknown) => setV(p => ({ ...p, [k]: val }));
+
+  const [sel, setSel] = useState<string | null>(() => PRESETS_IA.find(p => p.coincide(inicial))?.id ?? null);
+  const preset = PRESETS_IA.find(p => p.id === sel);
+  const usaLlave = v.proveedor !== "ninguno" && !!v.api_key_env;
+  const borrador = (): BorradorIA => ({ proveedor: v.proveedor, base_url: v.base_url, api_key_env: v.api_key_env,
+    modelo: v.modelo, ...(llave ? { llave } : {}) });
+
+  const buscar = async (silencioso = false) => {
+    setBuscando(true);
+    if (!silencioso) setAviso(null);
+    try {
+      const r = await api.ia.modelos(borrador());
+      setModelos(r.modelos);
+      if (!r.ok && !silencioso) setAviso({ ok: false, texto: r.mensaje ?? "No pude leer los modelos." });
+      if (r.ok && !r.modelos.length && !silencioso)
+        setAviso({ ok: false, texto: "No hay modelos instalados. En Ollama: ollama pull llama3.1:8b" });
+    } catch (ex) {
+      if (!silencioso) setAviso({ ok: false, texto: (ex as Error).message });
+    } finally {
+      setBuscando(false);
+    }
+  };
+
+  // IA local o con llave ya guardada: muestra los modelos disponibles (en Azure se escribe el despliegue)
+  useEffect(() => {
+    setModelos([]);
+    if (v.proveedor === "ninguno" || preset?.modeloEscrito || !v.base_url) return;
+    if (!v.api_key_env || preset?.llaveOpcional || guardada) {
+      const t = setTimeout(() => void buscar(true), 500);
+      return () => clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v.proveedor, v.base_url, sel]);
+
+  const elegir = (p: PresetIA) => {
+    setSel(p.id);
+    setV(prev => ({ ...prev, proveedor: p.proveedor, base_url: p.base_url, api_key_env: p.api_key_env, modelo: p.modelo }));
+    setLlave("");
+    setAviso(null);
+    setGuardada(false);
+  };
+
+  const probar = async () => {
+    setProbando(true);
+    setAviso(null);
+    try {
+      const r = await api.ia.probar(borrador());
+      setAviso({ ok: r.ok, texto: r.ok && r.ms ? `${r.mensaje} (${r.modelo}, ${(r.ms / 1000).toFixed(1)} s)` : r.mensaje });
+    } catch (ex) {
+      setAviso({ ok: false, texto: (ex as Error).message });
+    } finally {
+      setProbando(false);
+    }
+  };
+
+  const guardar = async () => {
+    try {
+      if (usaLlave && llave) {
+        await api.ia.guardarLlave(v.api_key_env, llave);
+        setGuardada(true);
+        setLlave("");
+      }
+      onGuardar(v);
+    } catch (ex) {
+      setAviso({ ok: false, texto: (ex as Error).message });
+    }
+  };
+
+  const quitarLlave = async () => {
+    try {
+      await api.ia.guardarLlave(v.api_key_env, "");
+      setGuardada(false);
+      setAviso({ ok: true, texto: "Llave borrada de este equipo." });
+    } catch (ex) {
+      setAviso({ ok: false, texto: (ex as Error).message });
+    }
+  };
 
   return (
     <div className="cfg-sec">
       <h2>Inteligencia Artificial</h2>
-      <p className="cfg-desc">Proveedor que genera las notas y responde preguntas sobre la sesión.</p>
+      <p className="cfg-desc">Quién escribe las notas y responde tus preguntas. Todo se configura aquí: no hace falta tocar archivos.</p>
 
-      <div className="cfg-presets">
-        {PRESETS_IA.map(p => (
-          <button key={p.nombre} className="btn" onClick={() =>
-            setV(prev => ({ ...prev, proveedor: p.proveedor, base_url: p.base_url, api_key_env: p.api_key_env, modelo: p.modelo }))
-          }>{p.nombre}</button>
-        ))}
+      <div className="ia-tarjetas">
+        {PRESETS_IA.map(p => {
+          const activa = p.id === sel;
+          return (
+            <button key={p.nombre} type="button" className={`ia-tarjeta${activa ? " activa" : ""}`} onClick={() => elegir(p)}>
+              <strong>{p.nombre}</strong>
+              <span>{p.detalle}</span>
+              <em className={p.nube === false ? "local" : "nube"}>
+                {p.nube === null ? "Depende de a dónde apunte" : p.nube ? "Envía el texto a internet" : "Se queda en tu PC"}
+              </em>
+            </button>
+          );
+        })}
       </div>
-
-      <label className="cfg-campo">
-        Proveedor
-        <select value={v.proveedor} onChange={e => s("proveedor", e.target.value)}>
-          <option value="ninguno">Sin IA (extrae tareas por reglas, sin modelo)</option>
-          <option value="openai_compatible">OpenAI-compatible (Ollama, Groq, OpenAI, LM Studio…)</option>
-          <option value="anthropic">Anthropic (Claude)</option>
-        </select>
-      </label>
 
       {v.proveedor !== "ninguno" && (
         <>
-          <div className="cfg-fila">
+          {preset?.pideUrl && (
             <label className="cfg-campo">
-              URL base
-              <input value={v.base_url} onChange={e => s("base_url", e.target.value)} placeholder="http://localhost:11434/v1" />
+              <span>Dirección (URL) de tu servicio</span>
+              <input value={v.base_url} onChange={e => s("base_url", e.target.value)} placeholder={preset.urlEjemplo} />
+              <small>
+                {preset.id === "azure"
+                  ? "Cópiala de tu recurso en Foundry. Debe terminar en /openai/v1."
+                  : "Donde corre tu proxy. Por defecto LiteLLM usa el puerto 4000."}
+              </small>
             </label>
+          )}
+          {usaLlave && (
             <label className="cfg-campo">
-              Modelo
-              <input value={v.modelo} onChange={e => s("modelo", e.target.value)} placeholder="(vacío = detectar automáticamente)" />
-              <small>vacío = usa el primer modelo disponible</small>
+              <span>Llave de API {preset?.llaveUrl && <a href={preset.llaveUrl} target="_blank" rel="noreferrer">¿dónde la consigo?</a>}</span>
+              <div className="ia-llave">
+                <input
+                  type={ver ? "text" : "password"}
+                  autoComplete="off"
+                  value={llave}
+                  onChange={e => setLlave(e.target.value)}
+                  placeholder={guardada ? "•••••••• guardada en este equipo (escribe otra para cambiarla)" : "Pega aquí tu llave"}
+                />
+                <button type="button" className="btn" onClick={() => setVer(x => !x)}>{ver ? "Ocultar" : "Ver"}</button>
+                {guardada && <button type="button" className="btn fantasma" onClick={quitarLlave}>Borrar</button>}
+              </div>
+              <small>
+                {preset?.llaveOpcional && "Opcional: solo si tu proxy exige llave (LITELLM_MASTER_KEY). "}
+                Se guarda solo en tu PC (archivo <code>.env</code>, fuera de git) y nunca se vuelve a mostrar.
+              </small>
             </label>
-          </div>
+          )}
+
           <label className="cfg-campo">
-            Variable de entorno con la API key
-            <input value={v.api_key_env} onChange={e => s("api_key_env", e.target.value)} placeholder="ANTHROPIC_API_KEY" />
-            <small>El <em>nombre</em> de la variable, no el valor. Vacío si es local (Ollama, LM Studio).</small>
+            <span>Modelo</span>
+            <div className="ia-llave">
+              {preset?.modeloEscrito ? (
+                <input value={v.modelo} onChange={e => s("modelo", e.target.value)} placeholder="mi-despliegue-gpt-4o" />
+              ) : modelos.length > 0 ? (
+                <select value={v.modelo} onChange={e => s("modelo", e.target.value)}>
+                  <option value="">(automático: el primero disponible)</option>
+                  {v.modelo && !modelos.includes(v.modelo) && <option value={v.modelo}>{v.modelo}</option>}
+                  {modelos.map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+              ) : (
+                <input value={v.modelo} onChange={e => s("modelo", e.target.value)} placeholder="(vacío = automático) o escribe el nombre" />
+              )}
+              {!preset?.modeloEscrito && (
+                <button type="button" className="btn" disabled={buscando} onClick={() => buscar()}>
+                  {buscando ? "Buscando…" : "Ver modelos"}
+                </button>
+              )}
+            </div>
+            <small>
+              {preset?.modeloEscrito ?? (modelos.length ? `${modelos.length} modelos disponibles.` : "Pulsa «Ver modelos» para elegir de una lista.")}
+            </small>
           </label>
+
+          <div className="cfg-disp-acciones">
+            <button type="button" className="btn" disabled={probando} onClick={probar}>
+              {probando ? <><span className="girando" style={{ display: "inline-block", marginRight: 6 }} />Probando…</> : "Probar conexión"}
+            </button>
+            {aviso && <span className={aviso.ok ? "cfg-ok" : "error"}>{aviso.ok ? "✓ " : "✗ "}{aviso.texto}</span>}
+          </div>
+
+          <details className="ia-avanzado">
+            <summary>Opciones avanzadas</summary>
+            {!preset?.pideUrl && (
+              <label className="cfg-campo">
+                URL base
+                <input value={v.base_url} onChange={e => s("base_url", e.target.value)} placeholder="http://localhost:11434/v1" />
+                <small>Cualquier servicio compatible con OpenAI: LM Studio, OpenRouter, Gemini, DeepSeek…</small>
+              </label>
+            )}
+            <div className="cfg-fila">
+              <label className="cfg-campo">
+                Proveedor
+                <select value={v.proveedor} onChange={e => s("proveedor", e.target.value)}>
+                  <option value="openai_compatible">Compatible con OpenAI</option>
+                  <option value="anthropic">Anthropic (Claude)</option>
+                </select>
+              </label>
+              <label className="cfg-campo">
+                Nombre interno de la llave
+                <input value={v.api_key_env} onChange={e => s("api_key_env", e.target.value.toUpperCase())} placeholder="ANTHROPIC_API_KEY" />
+                <small>Vacío si es local. Solo cámbialo si usas un servicio propio.</small>
+              </label>
+            </div>
+          </details>
         </>
       )}
+      {v.proveedor === "ninguno" && aviso === null && (
+        <p className="cfg-desc">Sin IA, las notas se arman por reglas (tareas, fechas y participación), sin resumen.</p>
+      )}
 
-      <Btn g={guardando} ok={exito} onClick={() => onGuardar(v)} />
+      <Btn g={guardando} ok={exito} onClick={guardar} />
     </div>
   );
 }
@@ -460,9 +644,9 @@ function Docs() {
 
       <h3>Integración con IA externa</h3>
       <ul>
-        <li><strong>Claude (Anthropic):</strong> configura el proveedor arriba con <code>ANTHROPIC_API_KEY</code>.</li>
+        <li><strong>Claude (Anthropic):</strong> elige la tarjeta Claude arriba y pega tu llave; no hace falta editar archivos.</li>
         <li><strong>Desde Claude Code:</strong> abre las notas de la sesión y usa los MCP de GitHub, Notion, etc. para crear issues o guardar apuntes.</li>
-        <li><strong>Ollama:</strong> instala un modelo con <code>ollama pull llama3.1:8b</code> y usa el preset "Ollama (local)".</li>
+        <li><strong>Ollama:</strong> instala un modelo con <code>ollama pull llama3.1:8b</code> y elige la tarjeta "Ollama (local)" y luego el modelo en la lista.</li>
       </ul>
     </div>
   );

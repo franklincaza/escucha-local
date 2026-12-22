@@ -253,6 +253,164 @@ idioma            = "es"      # "es", "en", "" (detectar)
 
 ---
 
+## Tutorial: configurar los modelos
+
+Escucha Local usa **tres tipos de modelo**, cada uno con su propio ajuste:
+
+| Para qué | Sección de `config.toml` | Opciones |
+|---|---|---|
+| Pasar la voz a texto | `[transcripcion]` | Whisper local (`motor = "local"`) o por API (`motor = "api"`) |
+| Separar quién habla | `[hablantes]` | pyannote (opcional, necesita token de Hugging Face) |
+| Escribir notas, tareas y chat | `[ia]` | Ollama local, otro proveedor por API, Claude, o ninguno |
+
+**La IA se configura completa desde la web**, sin editar `.env`, `config.toml` ni JSON. Whisper también se elige en la misma pantalla. Hay tres formas de hacerlo y todas dan el mismo resultado:
+
+1. **Pantalla Configuración** de la interfaz web (la más cómoda; es la que explica este tutorial).
+2. **Comandos de la consola**: `ia ollama`, `ia claude`, `ia llave`, `ia modelos`, `ia probar`, `ia ninguno` y `config`.
+3. **Editar `config.toml`** a mano (opción avanzada; reinicia el agente después).
+
+### Paso 1 — Elegir el modelo de transcripción (Whisper)
+
+```toml
+[transcripcion]
+motor = "local"
+modelo_local = "small"     # tiny | base | small | medium | large-v3-turbo
+dispositivo = "auto"       # auto | cpu | cuda
+```
+
+- Si tu PC es modesto, usa `base`; si quieres la mejor calidad y tienes GPU NVIDIA, `large-v3-turbo`.
+- El modelo se descarga solo la primera vez en `modelos/` (nunca en C:). Si cambias de modelo, la primera transcripción tardará más por la descarga.
+- `dispositivo = "auto"` usa la GPU si puede; si falta cuBLAS/cuDNN cae a CPU sin que hagas nada.
+- El tamaño y el dispositivo también se cambian en **Configuración → Transcripción (Whisper)**.
+- Para transcribir en la nube (el **audio sale de tu PC**): `motor = "api"`, y completa `api_base_url`, `api_modelo` y `api_key_env` en `config.toml` (esa parte de Whisper por API aún no tiene pantalla); la llave va en `.env`.
+
+### Paso 2 — Elegir la IA de las notas (desde la web)
+
+Abre la interfaz (`http://127.0.0.1:8765`), entra a **Configuración** y ve a la sección **Inteligencia Artificial**. Cada tarjeta dice si el texto se queda en tu PC o se envía a internet.
+
+![Tarjetas de proveedores de IA](docs/screenshots/ia-1-proveedores.png)
+
+1. Pulsa la tarjeta del proveedor que quieres: **Ollama (local)**, **Claude**, **Groq**, **OpenAI**, **Azure AI Foundry**, **LiteLLM** o **Sin IA**.
+2. Si es Ollama, la lista de **Modelo** se llena sola con los que tienes instalados. Si es un proveedor en la nube, pega tu llave (Paso 3) y pulsa **Ver modelos**.
+3. Elige el modelo en la lista. «Automático» usa el primero disponible.
+4. Pulsa **Probar conexión**: la app le pide al modelo una respuesta mínima y te dice si funciona o por qué falla (Ollama cerrado, llave rechazada, sin saldo…).
+5. Pulsa **Guardar sección**. El cambio se aplica al momento, sin reiniciar.
+
+![Modelo elegido y conexión probada](docs/screenshots/ia-2-modelo-probado.png)
+
+**Ollama (100 % privado).** Si aún no lo tienes: en la consola `/instalar ollama` y `/instalar modelo-ia` (descarga `llama3.1:8b`, ~5 GB), o a mano `ollama pull llama3.1:8b`. Si Ollama está abierto pero sin modelos, la web te lo avisa con ese mismo comando.
+
+> **Poco espacio en C:** Ollama guarda sus modelos en C: por defecto. Antes de descargar, define la variable de entorno de Windows `OLLAMA_MODELS` con una carpeta en D: (por ejemplo `D:\ollama\modelos`) y reinicia Ollama.
+
+> Si Ollama no está abierto al procesar, las notas se generan igual pero **sin IA** (tareas y fechas por reglas).
+
+### Paso 3 — Pegar la llave de un proveedor en la nube
+
+Al elegir Claude, Groq, OpenAI, Azure o LiteLLM aparece el campo **Llave de API** (con un enlace «¿dónde la consigo?» a la página del proveedor).
+
+![Campo de llave de API](docs/screenshots/ia-3-llave.png)
+
+- Pega la llave y pulsa **Probar conexión** para comprobarla **antes** de guardar.
+- Al guardar, la llave se escribe sola en el archivo `.env` de tu PC (que Git ignora). Tú no tienes que abrirlo.
+- Nunca se vuelve a mostrar: la pantalla solo indica que hay una guardada. Para cambiarla, escribe otra; para quitarla, pulsa **Borrar**.
+- Ver (u ocultar) lo que escribes: botón **Ver**.
+
+> **Privacidad:** con un proveedor en la nube, el texto de tus transcripciones sale de tu PC. Si no lo quieres, usa Ollama o **Sin IA**.
+
+### Azure AI Foundry y LiteLLM
+
+Ambos hablan el formato OpenAI, por eso no necesitan nada especial: solo cambia qué datos pide cada tarjeta.
+
+**Azure AI Foundry** (los modelos que desplegaste en tu cuenta de Azure; [documentación de la API v1](https://learn.microsoft.com/azure/foundry/openai/api-version-lifecycle)):
+
+![Azure AI Foundry](docs/screenshots/ia-4-azure.png)
+
+1. En [ai.azure.com](https://ai.azure.com) abre tu recurso y copia su **endpoint** y una **llave**.
+2. Pega la dirección en **Dirección (URL)**. Debe terminar en `/openai/v1`, por ejemplo `https://mi-empresa.openai.azure.com/openai/v1`.
+3. Pega la llave en **Llave de API**.
+4. En **Modelo** escribe el **nombre de tu despliegue** (el que pusiste al desplegar el modelo), no el nombre del modelo. Azure no ofrece lista, por eso aquí se escribe.
+5. **Probar conexión** y **Guardar sección**.
+
+Si falla con «404», revisa que la URL termine en `/openai/v1` y que el nombre del despliegue esté bien escrito.
+
+**LiteLLM** (tu proxy o gateway con varios modelos detrás):
+
+![LiteLLM](docs/screenshots/ia-5-litellm.png)
+
+1. Con el proxy en marcha, la tarjeta propone `http://localhost:4000/v1` (el puerto por defecto de LiteLLM). Cámbiala si lo corres en otro puerto o servidor.
+2. La **llave es opcional**: solo si tu proxy tiene `LITELLM_MASTER_KEY` o llaves virtuales. En tu propio PC (`localhost`) puedes dejarla vacía.
+3. La lista de **Modelo** muestra los nombres (alias) que definiste en tu `config.yaml` de LiteLLM; elige uno.
+4. **Probar conexión** y **Guardar sección**.
+
+> **Privacidad:** con LiteLLM depende de a dónde reenvíe tu proxy. Si detrás hay un modelo en la nube, el texto sale de tu PC.
+
+En la consola: `ia azure` o `ia litellm`, y luego `config ia.base_url ...`, `config ia.modelo ...` e `ia llave`.
+
+**Otros servicios** (LM Studio, OpenRouter, Gemini, DeepSeek…): abre **Opciones avanzadas**, elige «Compatible con OpenAI» y escribe la URL base y, si lleva llave, un nombre interno para ella (por ejemplo `MI_SERVICIO_API_KEY`). Ejemplo: LM Studio es `http://localhost:1234/v1` y no lleva llave.
+
+### Paso 4 — Lo mismo desde la consola
+
+Todo lo de la web tiene su comando (escribe `/ia` y Tab para ver las opciones):
+
+```text
+ia claude       # elige el proveedor (ollama | claude | groq | openai | azure | litellm | ninguno)
+ia llave        # pide la llave con asteriscos y la guarda (no queda en el historial)
+ia modelos      # lista los modelos disponibles
+config ia.modelo claude-sonnet-5-5   # elige uno
+ia probar       # prueba la conexión
+```
+
+<details>
+<summary>Opción avanzada: configurar a mano con config.toml y .env</summary>
+
+Los mismos ajustes se pueden escribir en `config.toml` (la web y la consola guardan su elección aparte, en `config.local.json`, y tiene prioridad). Las llaves van en `.env` en la raíz, nunca en `config.toml`:
+
+```toml
+[ia]
+proveedor = "anthropic"            # "ninguno" | "openai_compatible" | "anthropic"
+base_url = "https://api.anthropic.com"
+api_key_env = "ANTHROPIC_API_KEY"  # el NOMBRE de la variable, no la llave
+modelo = "claude-sonnet-5-5"       # vacío = el primero disponible
+```
+
+```env
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Reinicia el agente después de editar a mano.
+</details>
+
+> **Si procesas con Docker:** el backend lee `config.toml` y las variables de `docker-compose.yml`, **no** lo guardado desde la web. Con Docker, deja la IA en `config.toml` y la llave en `.env`, y reconstruye con `docker compose up -d --build`. El backend reescribe `localhost` por `host.docker.internal` para llegar al Ollama de tu PC. Con `procesamiento = "local"` (o sin Docker) todo lo de la web aplica.
+
+### Paso 5 — Separación de hablantes (opcional)
+
+1. Acepta las condiciones del modelo en [hf.co/pyannote/speaker-diarization-community-1](https://hf.co/pyannote/speaker-diarization-community-1).
+2. Crea un token en [hf.co/settings/tokens](https://hf.co/settings/tokens) y ponlo como `HF_TOKEN` en `.env`.
+3. Instala la pieza con `/instalar hablantes` (o `instalar_separacion_hablantes.bat`).
+4. Activa `separar = true` en `[hablantes]`. El token solo se usa para descargar el modelo una vez.
+
+### Paso 6 — Comprobar que funciona
+
+```powershell
+.venv\Scripts\python agente\agente.py probar       # prueba de audio (8 s)
+.venv\Scripts\python agente\agente.py procesar     # reprocesa la última sesión con los modelos actuales
+```
+
+En la consola, `/diagnostico` muestra qué piezas faltan. Si cambiaste de modelo, abre una sesión antigua y vuelve a procesarla para ver la diferencia.
+
+### Problemas frecuentes
+
+| Síntoma | Causa y solución |
+|---|---|
+| «No hay modelos instalados» | Ollama está abierto pero sin modelos: `ollama pull llama3.1:8b`. |
+| Las notas salen sin IA | Ollama cerrado o URL incorrecta. Ábrelo y pulsa **Probar conexión** en Configuración. |
+| «La llave fue rechazada» / «Falta la llave» | Pega la llave otra vez en Configuración → IA y pulsa **Probar conexión**. |
+| Whisper muy lento | Baja a `base`/`small`, o instala cuBLAS/cuDNN para usar la GPU. |
+| Disco C: lleno | Los modelos Whisper ya van a `modelos/`; mueve los de Ollama con `OLLAMA_MODELS`. |
+| Cambié `config.toml` y no pasa nada | Reinicia el agente. Lo guardado desde la web tiene prioridad sobre `config.toml`. |
+
+---
+
 ## Separación de hablantes (pyannote)
 
 ```bash
