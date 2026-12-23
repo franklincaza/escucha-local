@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300" viewBox="0 0 900 300" font-family="Consolas,monospace">
+<rect width="900" height="300" fill="#f6f8fa"/>
+<rect x="20" y="20" width="860" height="260" rx="10" fill="#0c0c0c"/>
+<g font-size="14">
+<text x="40" y="55" fill="#00c389">● escucha › <tspan fill="#f2f2f2">instalar modelo-hablantes</tspan></text>
+<text x="40" y="85" fill="#cccccc">  modelo-hablantes — modelo de voces de pyannote (necesita HF_TOKEN) (~1.5 GB en modelos/)</text>
+<text x="40" y="110" fill="#cccccc">¿Instalar? (si/no): <tspan fill="#f2f2f2">si</tspan></text>
+<text x="40" y="140" fill="#8b8b8b">10:12:01 · Instalando modelo-hablantes...</text>
+<text x="40" y="165" fill="#8b8b8b">10:12:02 · Fetching 10 files: 100%|██████████| 10/10</text>
+<text x="40" y="190" fill="#00c389">✔ modelo-hablantes: listo</text>
+<text x="40" y="230" fill="#e5c07b">Si ves “Falta HF_TOKEN”            → revisa el .env y reinicia el agente</text>
+<text x="40" y="254" fill="#e5c07b">Si ves “Sin acceso al modelo…”     → acepta las condiciones (ilustración 1)</text>
+</g>
+</svg>

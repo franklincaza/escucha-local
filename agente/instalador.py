@@ -87,10 +87,21 @@ def _hay_modelo_hablantes(cfg: dict) -> bool:
 
 
 def _bajar_modelo_hablantes(cfg: dict) -> list:
-    codigo = ("import os, sys; from huggingface_hub import snapshot_download; "
-              "t = os.environ.get(sys.argv[2], ''); "
-              "sys.exit('Falta ' + sys.argv[2] + ': pégalo en .env y acepta las condiciones del modelo en huggingface.co') "
-              "if not t else snapshot_download(sys.argv[1], token=t)")
+    codigo = (
+        "import os, sys\n"
+        "from huggingface_hub import snapshot_download\n"
+        "from huggingface_hub.errors import GatedRepoError\n"
+        "modelo, var = sys.argv[1], sys.argv[2]\n"
+        "t = os.environ.get(var, '')\n"
+        "if not t: sys.exit(f'Falta {var}: pégalo en .env y reinicia el agente (README, sección Separar voces).')\n"
+        "try:\n"
+        "    snapshot_download(modelo, token=t)\n"
+        "except GatedRepoError:\n"
+        "    sys.exit(f'Sin acceso al modelo (falta aceptar las condiciones o el token no es válido): abre https://huggingface.co/{modelo}, '\n"
+        "             'pulsa Agree and access repository (con la cuenta del token) y reintenta.')\n"
+        "except Exception as e:\n"
+        "    sys.exit(f'No pude descargar {modelo} ({type(e).__name__}). Revisa que el token sea válido y tu conexión.')\n"
+    )
     h = cfg["hablantes"]
     return [([sys.executable, "-c", codigo, h.get("modelo", "pyannote/speaker-diarization-community-1"),
               h.get("hf_token_env", "HF_TOKEN")], RAIZ)]
