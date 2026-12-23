@@ -19,6 +19,7 @@ from rich.table import Table
 import lanzador
 import mcp_registro
 from consola import SUAVE, VERDE, consola, seguro
+from nucleo import procesar
 from nucleo.config import RAIZ
 
 WINGET = ["winget", "install", "-e", "--accept-source-agreements", "--accept-package-agreements", "--id"]
@@ -81,6 +82,20 @@ def _bajar_whisper(cfg: dict) -> list:
     return [([sys.executable, "-c", codigo, modelo, _carpeta_whisper(cfg)], RAIZ)]
 
 
+def _hay_modelo_hablantes(cfg: dict) -> bool:
+    return procesar._modelo_en_cache(cfg["hablantes"].get("modelo", "pyannote/speaker-diarization-community-1"))
+
+
+def _bajar_modelo_hablantes(cfg: dict) -> list:
+    codigo = ("import os, sys; from huggingface_hub import snapshot_download; "
+              "t = os.environ.get(sys.argv[2], ''); "
+              "sys.exit('Falta ' + sys.argv[2] + ': pégalo en .env y acepta las condiciones del modelo en huggingface.co') "
+              "if not t else snapshot_download(sys.argv[1], token=t)")
+    h = cfg["hablantes"]
+    return [([sys.executable, "-c", codigo, h.get("modelo", "pyannote/speaker-diarization-community-1"),
+              h.get("hf_token_env", "HF_TOKEN")], RAIZ)]
+
+
 def _winget(paquete: str) -> Callable[[dict], list]:
     return lambda cfg: [([*WINGET, paquete], RAIZ)]
 
@@ -114,6 +129,8 @@ PIEZAS = [
           lambda c: [([sys.executable, "-m", "mcp_registro"], os.path.join(RAIZ, "agente"))]),
     Pieza("hablantes", "separar quién habla (necesita HF_TOKEN)", "~2 GB en el proyecto", False,
           lambda c: _modulos("pyannote.audio"), lambda c: _pip("requirements-hablantes.txt")),
+    Pieza("modelo-hablantes", "modelo de voces de pyannote (necesita HF_TOKEN)", "~1.5 GB en modelos/", False,
+          lambda c: _hay_modelo_hablantes(c), lambda c: _bajar_modelo_hablantes(c)),
     Pieza("ollama", "notas con IA en tu PC", "~1 GB en C:", False,
           lambda c: bool(shutil.which("ollama")), _winget("Ollama.Ollama")),
     Pieza("modelo-ia", f"el modelo {MODELO_OLLAMA} para Ollama", "~5 GB (C: salvo OLLAMA_MODELS)", False,
@@ -142,6 +159,9 @@ def diagnostico(cfg: dict) -> list[str]:
                 faltan.append(p.nombre)
         t.add_row(f"[coral]{p.nombre}[/]", p.para, p.peso, estado)
     consola().print(t)
+    h = cfg["hablantes"]
+    if h.get("separar", True) and not os.environ.get(h.get("hf_token_env", "HF_TOKEN")) and not _hay_modelo_hablantes(cfg):
+        consola().print("[aviso]Separar voces: falta HF_TOKEN en .env (y aceptar las condiciones del modelo en huggingface.co).[/]")
     libre = shutil.disk_usage(os.environ.get("SystemDrive", "C:") + os.sep).free / 1e9
     consola().print(f"[suave]Libre en C: {libre:.1f} GB · Instalar lo que falta: instalar todo · "
                     "Una sola pieza: instalar <nombre>[/]")

@@ -20,6 +20,7 @@ export interface Sesion {
   duracion: number;
   estado: Estado;
   error?: string | null;
+  diarizacion?: { ok: boolean; motivo: string; n_hablantes: number } | null;
   archivos: string[];
   hablantes: string[];
 }
