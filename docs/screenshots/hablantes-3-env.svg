@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="330" viewBox="0 0 900 330" font-family="Segoe UI,Arial,sans-serif">
+<rect width="900" height="330" fill="#f6f8fa"/>
+<rect x="20" y="20" width="860" height="290" rx="10" fill="#1e1e1e"/>
+<rect x="20" y="20" width="860" height="34" rx="10" fill="#2d2d2d"/>
+<text x="40" y="42" font-size="13" fill="#cccccc">D:\App.Proyectos\EscuchaLocal\.env</text>
+<g font-family="Consolas,monospace" font-size="15">
+<text x="40" y="85" fill="#6a9955"># Copia este archivo como .env (no se sube a git)</text>
+<text x="40" y="112" fill="#9cdcfe">ESCUCHA_DISPOSITIVO<tspan fill="#d4d4d4">=</tspan></text>
+<rect x="34" y="128" width="560" height="28" rx="4" fill="#264f2f"/>
+<text x="40" y="148" fill="#9cdcfe">HF_TOKEN<tspan fill="#d4d4d4">=</tspan><tspan fill="#ce9178">hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</tspan></text>
+<text x="40" y="178" fill="#9cdcfe">OPENAI_API_KEY<tspan fill="#d4d4d4">=</tspan></text>
+</g>
+<text x="620" y="148" font-size="14" font-weight="700" fill="#4ec9b0">← el token va aquí, pegado al “=”</text>
+<g font-size="14" fill="#f0f0f0">
+<text x="40" y="228">✔ Sin espacios alrededor del “=”, sin comillas, una variable por línea.</text>
+<text x="40" y="252">✔ El archivo se llama exactamente .env (no .env.txt). Guarda con Ctrl+S.</text>
+<text x="40" y="276">✔ Cierra el agente con “q” y ábrelo otra vez: solo lee .env al arrancar.</text>
+</g>
+</svg>
