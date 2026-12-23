@@ -18,7 +18,7 @@ import wave
 import numpy as np
 
 from nucleo import ia, teams
-from nucleo.config import leer_sesion, marcar_estado
+from nucleo.config import guardar_sesion, leer_sesion, marcar_estado
 
 _MODELO_WHISPER = None
 
@@ -157,28 +157,57 @@ def transcribir(ruta: str, cfg_t: dict, idioma: str) -> list[dict]:
 # ---------------------------------------------------------------------
 #  Separación de hablantes (diarización con pyannote, 100% local tras descargar)
 # ---------------------------------------------------------------------
-def diarizar(ruta: str, cfg_h: dict) -> list[tuple[float, float, str]] | None:
+def _modelo_en_cache(modelo: str) -> bool:
+    """¿Ya está descargado el modelo en HF_HOME (modelos/)? Entonces se trabaja sin conexión."""
+    base = os.path.join(os.environ.get("HF_HOME", ""), "hub", "models--" + modelo.replace("/", "--"), "snapshots")
+    return os.path.isdir(base) and bool(os.listdir(base))
+
+
+def _privacidad_hf(modelo: str) -> None:
+    """Sin telemetría de pyannote ni de Hugging Face; sin red si el modelo ya está en disco."""
+    os.environ.setdefault("PYANNOTE_METRICS_ENABLED", "0")
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    if _modelo_en_cache(modelo):
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+
+
+def diarizar(ruta: str, cfg_h: dict, info: dict | None = None) -> list[tuple[float, float, str]] | None:
+    """Turnos (inicio, fin, etiqueta) o None. Si pasas `info`, se llena con ok / motivo / n_hablantes."""
+    info = info if info is not None else {}
+
+    def falla(motivo: str, detalle: str = "") -> None:
+        info.update(ok=False, motivo=motivo, n_hablantes=0)
+        print(f"  [aviso] {motivo}" + (f"\n          {detalle}" if detalle else ""))
+
     if not cfg_h.get("separar", True):
+        info.update(ok=False, motivo="La separación de hablantes está desactivada en config.toml.", n_hablantes=0)
         return None
+    modelo = cfg_h.get("modelo", "pyannote/speaker-diarization-community-1")
+    _privacidad_hf(modelo)
     try:
         import torch
         from pyannote.audio import Pipeline
     except ImportError:
-        print("  [info] pyannote.audio no está instalado: los demás quedarán como 'Otros'.")
-        print("         Instálalo con:  pip install -r requirements-hablantes.txt")
+        falla("pyannote.audio no está instalado: los demás quedarán como 'Otros'.",
+              "Instálalo con:  instalar hablantes")
         return None
     token = os.environ.get(cfg_h.get("hf_token_env", "HF_TOKEN"), "") or None
-    modelo = cfg_h.get("modelo", "pyannote/speaker-diarization-community-1")
+    if not token and not _modelo_en_cache(modelo):
+        falla("Falta HF_TOKEN para descargar el modelo de voces.",
+              "Pégalo en .env (HF_TOKEN=...) y acepta las condiciones de " + modelo + " en huggingface.co")
+        return None
     try:
         try:
             pipe = Pipeline.from_pretrained(modelo, token=token)
         except TypeError:  # pyannote 3.x
             pipe = Pipeline.from_pretrained(modelo, use_auth_token=token)
     except Exception as e:  # noqa: BLE001
-        print(f"  [aviso] No pude cargar {modelo}: {e}\n"
-              "          Revisa HF_TOKEN y que aceptaste las condiciones del modelo en huggingface.co")
+        falla(f"No pude cargar {modelo}: {e}",
+              "Revisa HF_TOKEN y que aceptaste las condiciones del modelo en huggingface.co")
         return None
     if pipe is None:
+        falla(f"No pude cargar {modelo}: acceso denegado.",
+              "Acepta las condiciones del modelo en huggingface.co con la misma cuenta del token.")
         return None
     if torch.cuda.is_available():
         pipe.to(torch.device("cuda"))
@@ -187,13 +216,19 @@ def diarizar(ruta: str, cfg_h: dict) -> list[tuple[float, float, str]] | None:
         kwargs["min_speakers"] = int(cfg_h["min_hablantes"])
     if cfg_h.get("max_hablantes"):
         kwargs["max_speakers"] = int(cfg_h["max_hablantes"])
-    # Cargamos el audio nosotros (evita depender de torchcodec/ffmpeg dentro de pyannote)
-    with wave.open(ruta, "rb") as w:
-        sr = w.getframerate()
-        x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768.0
-    resultado = pipe({"waveform": torch.from_numpy(x)[None, :], "sample_rate": sr}, **kwargs)
-    anot = getattr(resultado, "speaker_diarization", resultado)  # pyannote 4 vs 3
-    return [(t.start, t.end, lab) for t, _, lab in anot.itertracks(yield_label=True)]
+    try:
+        # Cargamos el audio nosotros (evita depender de torchcodec/ffmpeg dentro de pyannote)
+        with wave.open(ruta, "rb") as w:
+            sr = w.getframerate()
+            x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768.0
+        resultado = pipe({"waveform": torch.from_numpy(x)[None, :], "sample_rate": sr}, **kwargs)
+        anot = getattr(resultado, "speaker_diarization", resultado)  # pyannote 4 vs 3
+        turnos = [(t.start, t.end, lab) for t, _, lab in anot.itertracks(yield_label=True)]
+    except Exception as e:  # noqa: BLE001
+        falla(f"Falló la separación de voces: {e}")
+        return None
+    info.update(ok=True, motivo="", n_hablantes=len({t[2] for t in turnos}))
+    return turnos
 
 
 def asignar_hablantes(segs: list[dict], turnos, prefijo: str = "Persona") -> None:
@@ -315,11 +350,12 @@ def _procesar(carpeta: str, cfg: dict):
     sis = os.path.join(carpeta, pistas["sistema"]) if pistas.get("sistema") else None
 
     mios, otros = [], []
+    diar: dict = {}  # resultado de la separación de voces: se guarda en sesion.json
     if sis and tiene_voz(sis):
         print("  Transcribiendo audio de los demás (sistema)...")
         otros = transcribir(sis, cfg_t, idioma)
         print("  Separando hablantes...")
-        asignar_hablantes(otros, diarizar(sis, cfg_h))
+        asignar_hablantes(otros, diarizar(sis, cfg_h, diar))
     if mic and tiene_voz(mic):
         print("  Transcribiendo tu micrófono...")
         mios = transcribir(mic, cfg_t, idioma)
@@ -331,8 +367,11 @@ def _procesar(carpeta: str, cfg: dict):
                 mios = quitar_eco(mios, otros)
         else:  # solo hay una pista (ej. clase presencial o archivo importado): diarizar esa
             print("  Separando hablantes...")
-            asignar_hablantes(mios, diarizar(mic, cfg_h))
+            asignar_hablantes(mios, diarizar(mic, cfg_h, diar))
     segs = unir(otros + mios)
+    if diar:
+        meta["diarizacion"] = diar
+        guardar_sesion(carpeta, meta)
     escribir_salidas(carpeta, meta, segs, cfg)
     print(f"  Listo -> {carpeta}")
 

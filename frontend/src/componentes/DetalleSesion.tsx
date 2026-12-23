@@ -304,6 +304,9 @@ export function DetalleSesion({ id, alCambiar }: { id: string; alCambiar: () => 
         </div>
       )}
       {s.estado === "error" && <div className="banda error">Error al procesar: {s.error}</div>}
+      {s.estado === "listo" && s.diarizacion && !s.diarizacion.ok && (
+        <div className="banda error">No se separaron las voces: {s.diarizacion.motivo} Revisa Configuración y vuelve a procesar.</div>
+      )}
 
       {audio &&
         (video ? (

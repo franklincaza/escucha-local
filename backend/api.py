@@ -72,6 +72,7 @@ def resumen(sid: str) -> dict:
         "duracion": meta.get("duracion", 0),
         "estado": "en cola" if sid in _en_cola and estado == "pendiente" else estado,
         "error": meta.get("error"),
+        "diarizacion": meta.get("diarizacion"),
         "archivos": archivos,
         "hablantes": hablantes,
     }

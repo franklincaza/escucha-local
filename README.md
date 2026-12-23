@@ -384,10 +384,7 @@ Reinicia el agente después de editar a mano.
 
 ### Paso 5 — Separación de hablantes (opcional)
 
-1. Acepta las condiciones del modelo en [hf.co/pyannote/speaker-diarization-community-1](https://hf.co/pyannote/speaker-diarization-community-1).
-2. Crea un token en [hf.co/settings/tokens](https://hf.co/settings/tokens) y ponlo como `HF_TOKEN` en `.env`.
-3. Instala la pieza con `/instalar hablantes` (o `instalar_separacion_hablantes.bat`).
-4. Activa `separar = true` en `[hablantes]`. El token solo se usa para descargar el modelo una vez.
+Para que la transcripción diga «Persona 1, Persona 2, Persona 3…» en vez de solo «Yo» y «Otros», sigue la guía ilustrada [Separar quién habla](#separación-de-hablantes-pyannote): necesita una cuenta gratuita de Hugging Face, aceptar las condiciones de un modelo y un token en `.env`.
 
 ### Paso 6 — Comprobar que funciona
 
@@ -413,17 +410,78 @@ En la consola, `/diagnostico` muestra qué piezas faltan. Si cambiaste de modelo
 
 ## Separación de hablantes (pyannote)
 
-```bash
-# 1. Acepta las condiciones en https://hf.co/pyannote/speaker-diarization-community-1
-# 2. Obtén tu token en https://hf.co/settings/tokens
-# 3. Agrega a .env:
-#    HF_TOKEN=hf_...
+Sin esto, las voces de los demás salen todas como **«Otros»**. Con esto, cada persona sale como **Persona 1, Persona 2…** (y puedes renombrarlas en la sesión). Tu micrófono sigue siendo **«Yo»**.
 
-instalar_separacion_hablantes.bat
+**Qué necesitas (una sola vez, todo gratis):** una cuenta de Hugging Face, aceptar las condiciones del modelo `pyannote/speaker-diarization-community-1`, un token de solo lectura y ~1,5 GB libres en `modelos/` (nunca en C:).
 
-# Con Docker:
-docker compose build --build-arg CON_HABLANTES=true backend
+**Privacidad:** el audio nunca sale de tu PC. El token solo sirve para descargar el modelo. La app desactiva la telemetría de pyannote y de Hugging Face, y una vez descargado el modelo trabaja sin conexión.
+
+### 1. Aceptar las condiciones del modelo
+
+1. Crea tu cuenta en [huggingface.co/join](https://huggingface.co/join) (o inicia sesión).
+2. Abre [hf.co/pyannote/speaker-diarization-community-1](https://hf.co/pyannote/speaker-diarization-community-1), llena el formulario y pulsa **Agree and access repository**.
+
+![Aceptar las condiciones del modelo](docs/screenshots/hablantes-1-condiciones.svg)
+
+> Hazlo con **la misma cuenta** con la que crearás el token. Sin este paso la descarga falla con `403 GatedRepoError` aunque el token sea correcto.
+
+### 2. Crear el token
+
+1. Ve a [hf.co/settings/tokens](https://hf.co/settings/tokens) → **Create new token**.
+2. Elige el tipo **Read**, ponle un nombre (por ejemplo `escucha-local`) y pulsa **Create token**.
+3. Copia el texto que empieza por `hf_`: **solo se muestra una vez**.
+
+![Crear el token de Hugging Face](docs/screenshots/hablantes-2-token.svg)
+
+> Si eliges **Fine-grained**, usa el preajuste **Read-Only**. Un token fine-grained sin permiso de lectura a repositorios da el mismo 403.
+
+### 3. Pegar el token en `.env`
+
+Abre `.env` en la raíz del proyecto (si no existe, cópialo de `.env.example`) y pega el token justo después de `HF_TOKEN=`:
+
 ```
+HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+```
+
+![Línea HF_TOKEN en el archivo .env](docs/screenshots/hablantes-3-env.svg)
+
+Después **cierra el agente** (`q` + Enter) y ábrelo otra vez: solo lee `.env` al arrancar. El token no debe ir en `config.toml` ni subirse a git (`.env` ya está ignorado).
+
+Para comprobar que quedó guardado sin mostrar el token (PowerShell, desde la raíz):
+
+```powershell
+$l = (Get-Content .env) | Where-Object { $_ -like 'HF_TOKEN=*' }
+"largo del valor: " + ($l.Substring(9)).Length        # debe ser ~37, no 0
+"empieza con hf_: " + $l.Substring(9).StartsWith('hf_')   # debe ser True
+```
+
+### 4. Instalar y descargar el modelo
+
+En la consola del agente (o con `instalar_separacion_hablantes.bat` para la librería):
+
+```
+instalar hablantes           # la librería pyannote.audio (~2 GB con PyTorch)
+instalar modelo-hablantes    # descarga el modelo (~1,5 GB) a modelos/
+```
+
+![Descarga del modelo desde la consola](docs/screenshots/hablantes-4-instalar.svg)
+
+Verifica con `/diagnostico`: `hablantes` y `modelo-hablantes` deben salir como **✔ instalado**. Luego abre una sesión con varias personas y pulsa **Reprocesar**. En `config.toml` puedes ayudar al modelo con `[hablantes] min_hablantes` / `max_hablantes` (por ejemplo `max_hablantes = 5`; `0` = automático).
+
+Con Docker: pon `HF_TOKEN` en `.env` y reconstruye con `docker compose build --build-arg CON_HABLANTES=true backend`.
+
+### Si algo falla
+
+Cuando no se pueden separar las voces, la sesión muestra una banda roja con el motivo y se guarda en `sesion.json` → `diarizacion`.
+
+| Lo que ves | Causa | Solución |
+|---|---|---|
+| `Falta HF_TOKEN` (aunque lo pegaste) | `HF_TOKEN=` está vacío, el archivo se llama `.env.txt`, tiene espacios o comillas, o el agente no se reinició | Revisa con el comando de arriba (largo ~37), guarda como `.env` y reinicia el agente |
+| `403 GatedRepoError` / `Sin acceso al modelo` | No aceptaste las condiciones con la cuenta del token, o el token es fine-grained sin permiso | Paso 1 con la misma cuenta; revisa [hf.co/settings/gated-repos](https://hf.co/settings/gated-repos); crea un token **Read** |
+| `pyannote.audio no está instalado` | Falta la librería | `instalar hablantes` |
+| Todos salen como «Otros» y no hay aviso | La sesión se procesó antes de configurar esto | Ábrela y pulsa **Reprocesar** |
+| Dos personas salen como una sola (o una como dos) | Voces parecidas o mucho eco | Indica `min_hablantes`/`max_hablantes`, usa audífonos y renombra o une personas en la sesión |
+| Muy lento | pyannote en CPU tarda ~1–2× la duración del audio | Usa GPU (CUDA) si la tienes; el procesamiento corre en segundo plano |
 
 ---
 
