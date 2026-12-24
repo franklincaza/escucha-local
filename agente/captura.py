@@ -28,7 +28,7 @@ import numpy as np
 
 SR = 16000            # 16 kHz mono es lo que usa Whisper
 BLOQUE_SEG = 0.5
-RUTA_LOG = None       # app.py la define: carpeta_salida/escucha.log
+RUTA_LOG = None       # agente.py la define: carpeta_salida/escucha.log
 
 
 def registrar(msg: str):
