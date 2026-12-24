@@ -7,8 +7,15 @@ Las pruebas no necesitan micrófono, GPU ni modelos: usan un `pyaudiowpatch` fal
 | Archivo | Qué prueba |
 |---|---|
 | `test_captura.py` | Selección de dispositivos (el mic no abre una salida, `todos` sin Steam), canales de la webcam, búfer circular, rescate, relleno de silencio por reloj, reapertura tras un error |
-| `test_backend.py` | Whisper local falso (audio como `ndarray`, caída de GPU a CPU, disco lleno) y la API FastAPI (rutas con `..`, archivos públicos, borrar con confirmación, reprocesar, vigilante) |
-| `test_teams.py`, `test_chat_mcp.py`, `test_consola.py`, `test_hablantes.py`, `test_ia_ajustes.py` | Importación de Teams, chat y MCP, consola, separación de voces, ajustes de IA |
+| `test_captura_extra.py` | Respaldo con `soundcard`, vigilante de dispositivos, listados, prueba de nivel, grabación de pantalla con ffmpeg falso, unir video y audio |
+| `test_backend.py` | Whisper local falso y la API FastAPI del backend: rutas, importar, cola, vigilante |
+| `test_agente_api.py` | API HTTP local del agente: bloqueo, CORS, sesiones, config, IA, estáticos, cierre, importar |
+| `test_agente_nucleo.py` | `Escucha` (búfer y sesiones), cola de procesamiento, atajos, `main()` y comandos de arranque |
+| `test_nucleo.py` | IA (proveedores y errores), transcripción por API, diarización, procesado completo de una sesión |
+| `test_comandos.py` | Consola: comandos, ayuda, autocompletado, barra, estilo de logs |
+| `test_instalador_lanzador.py` | Instalador (piezas, diagnóstico) y lanzador del escritorio con `tkinter` falso |
+| `test_mcp_boveda.py` | Servidor MCP, registro en VS Code y Claude Desktop, rutas de la bóveda cifrada |
+| `test_teams.py`, `test_chat_mcp.py`, `test_consola.py`, `test_hablantes.py`, `test_ia_ajustes.py` | Importación de Teams, chat, MCP, consola, separación de voces, ajustes de IA |
 
 Las pruebas de la API del backend se omiten si `fastapi` no está instalado.
 
@@ -38,7 +45,7 @@ $env:PYTHONPATH="tmp\deps"; .venv\Scripts\python -m unittest discover tests
 .venv\Scripts\python scripts\cobertura.py --total
 ```
 
-Imprime, por archivo, las líneas, las que no se probaron y el porcentaje. Informa y nunca bloquea. Referencia al 2026-12-24: **61 %** en total. Lo que más falta es código que necesita hardware real (`agente.py` 38 %, `lanzador.py` 35 %, la grabación de pantalla con ffmpeg).
+Imprime, por archivo, las líneas, las que no se probaron y el porcentaje. Informa y nunca bloquea. Referencia al 2026-12-24: **98 %** en total (4086 líneas, 76 sin probar).
 
 Para ver las líneas exactas sin probar de un archivo:
 
@@ -61,9 +68,9 @@ Una prueba que nunca falla no protege nada. Rompe el código a propósito y mira
 | solo `tests/` o `scripts/*.py` | pruebas OK (así se puede subir la cobertura commit a commit) |
 | nada de Python (docs, frontend, `.bat`) | no corre nada |
 
-- **Estado al 2026-12-24: 61 %.** Mientras no se llegue al 95 %, no se puede hacer commit de cambios en código de la app. El camino es subir la cobertura con commits que solo toquen `tests/`, que sí están permitidos.
+- **Estado al 2026-12-24: 98 %.** Se partió de 61 %: los commits que solo tocan `tests/` o `scripts/` están permitidos justamente para poder subir la cobertura sin bloquearse.
 - **Cómo ver el resultado antes de commitear:** `git add` de tus archivos y luego `.venv\Scripts\python scripts\cobertura.py`. Si falla, lista los archivos peor cubiertos. El informe completo es `scripts\cobertura.py --total`.
 - **Cómo se activa:** va en `.githooks/pre-commit`, que activa `scripts\setup-hooks.ps1` (una vez por clon).
 - **Qué hacer si se rechaza:** agrega pruebas en `tests/`. Nunca saltes los hooks: el flujo Git Flow del proyecto lo prohíbe.
-- **Límites:** solo se mide lo que corren las pruebas. El código que depende de hardware (`GrabadorPantalla`, `VigilanteDispositivos`) hay que simularlo con fakes, como ya se hizo con PyAudioWPatch, o el 95 % no se alcanzará.
-- **Tiempo:** el hook corre toda la suite (unos 30 s).
+- **Límites:** solo se mide lo que corren las pruebas. El hardware se simula con fakes (PyAudioWPatch, `soundcard`, ffmpeg, `tkinter`, Whisper), así que estas pruebas no sustituyen `probar_audio.bat` con tu equipo real.
+- **Tiempo:** el hook corre toda la suite con medición (casi 1 minuto).

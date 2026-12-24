@@ -72,7 +72,7 @@ No hay suite formal todavía (es una tarea pendiente). Mientras tanto:
 - Lógica de captura sin hardware: simula `pyaudiowpatch` con un módulo falso en `PYTHONPATH` y fuerza `captura._usar_pyaudio = lambda: True`. Así se validaron el cruce de dispositivos, los canales de la webcam y el rescate.
 - Backend sin Whisper real: un `faster_whisper.py` falso en `PYTHONPATH` y `fastapi.testclient.TestClient(backend.api.app)`.
 - Frontend: `npm run build` debe pasar sin errores de TypeScript.
-- **Calidad (obligatoria):** el hook `pre-commit` exige pruebas OK y cobertura **total >= 95 %** de `agente/`, `nucleo/` y `backend/` en todo commit que toque código de la app (`scripts/cobertura.py`). Hoy está en 61 %: hasta llegar al 95 % solo se pueden commitear pruebas (`tests/`). Todo código nuevo lleva su prueba. Informe: `.venv\Scripts\python scripts\cobertura.py --total`. Detalle: `docs/pruebas.md`.
+- **Calidad (obligatoria):** el hook `pre-commit` exige pruebas OK y cobertura **total >= 95 %** de `agente/`, `nucleo/` y `backend/` en todo commit que toque código de la app (`scripts/cobertura.py`). Hoy está en 98 %. Todo código nuevo lleva su prueba; si baja del 95 %, solo se pueden commitear pruebas (`tests/`) hasta recuperarlo. Informe: `.venv\Scripts\python scripts\cobertura.py --total`. Detalle: `docs/pruebas.md`.
 
 Pruebas (captura con PyAudioWPatch falso, backend con Whisper falso, Teams, consola, chat, MCP, cierre e ícono): `.venv\Scripts\python -m unittest discover tests`. Las de la API del backend (`tests/test_backend.py`) se omiten si `fastapi` no está en el `.venv`; para correrlas: `pip install --no-cache-dir --target tmp\deps fastapi httpx python-multipart` y `PYTHONPATH=tmp\deps`.
 
