@@ -21,4 +21,10 @@ while read local_ref local_sha remote_ref remote_sha; do
     fi
 done
 
+# Gestion de tareas: mueve a "In Progress" en el GitHub Project las tareas de la
+# rama (feature/12-algo) o de los commits (#12). Nunca bloquea el push.
+if command -v gh >/dev/null 2>&1; then
+    ( timeout 20 bash "$(git rev-parse --show-toplevel)/scripts/proyecto.sh" hook-push 2>/dev/null ) || true
+fi
+
 exit 0
