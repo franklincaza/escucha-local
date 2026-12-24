@@ -140,12 +140,16 @@ O desde bash: `bash scripts/setup-hooks.sh`
 
 ---
 
-## Pendientes / ideas para iterar
-- [ ] **Limpieza inicial:** borrar los archivos sueltos de la versión anterior en la raíz (`app.py`, `captura.py`, `procesar.py`, `ia.py`, `requirements.txt`, `requirements-hablantes.txt`). Ya están reemplazados por `agente/` y `nucleo/`.
-- [ ] Pruebas automáticas (pytest) con los dispositivos y Whisper falsos descritos arriba.
-- [ ] Transcripción en vivo mientras se graba (mostrar texto en el frontend).
-- [ ] Ícono en la bandeja del sistema y arranque con Windows (en vez de consola; ya hay ícono de escritorio).
-- [ ] Exportar tareas a FOFIGEST / Outlook / Notion (el usuario ya tiene esos MCP).
-- [ ] Recordar voces entre sesiones ("este es siempre mi jefe") con embeddings de pyannote.
-- [ ] Buscar en todas las transcripciones desde el frontend.
-- [ ] GPU en Docker (nvidia-container-toolkit) o instalar cuBLAS/cuDNN en el agente.
+## Pendientes: se gestionan en el GitHub Project "Escucha Local"
+Desde 2026-12-24 los pendientes **ya no se anotan aquí**: cada tarea es un issue del repo dentro del Project (Status: `Todo` → `In Progress` → `Done`).
+```powershell
+gh auth refresh -s project                       # una sola vez (permiso del Project)
+bash scripts/proyecto.sh setup                   # crea el Project y carga los pendientes iniciales
+bash scripts/proyecto.sh lista [Todo|"In Progress"|Done]
+bash scripts/proyecto.sh crear "titulo" [etiquetas]
+bash scripts/proyecto.sh rama <n>                # crea feature/<n>-slug desde develop
+```
+- Tarea nueva o idea → `proyecto.sh crear`, no un texto en este archivo.
+- La rama lleva el número del issue (`feature/12-descripcion`) o el commit cita `#12`: el hook `pre-push` mueve la tarea a `In Progress` (nunca bloquea el push).
+- El cuerpo del PR lleva `Closes #12`: al fusionarse, el issue se cierra y el Project lo pasa a `Done` (flujo integrado del Project).
+- Claude: al empezar trabajo, revisa `proyecto.sh lista Todo` y toma la tarea de mayor prioridad (`prioridad-alta`).

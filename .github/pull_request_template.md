@@ -2,6 +2,12 @@
 
 <!-- Describe el cambio en 2-3 oraciones -->
 
+## Tarea
+
+<!-- Closes #N  (cierra el issue y lo pasa a Done en el Project) -->
+
+Closes #
+
 ## Por qué
 
 <!-- Motivación, bug que resuelve, feature solicitada -->
