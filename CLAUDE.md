@@ -73,7 +73,7 @@ No hay suite formal todavía (es una tarea pendiente). Mientras tanto:
 - Backend sin Whisper real: un `faster_whisper.py` falso en `PYTHONPATH` y `fastapi.testclient.TestClient(backend.api.app)`.
 - Frontend: `npm run build` debe pasar sin errores de TypeScript.
 
-Pruebas (Teams, consola, chat, MCP, cierre e ícono): `.venv\Scripts\python -m unittest discover tests`.
+Pruebas (captura con PyAudioWPatch falso, backend con Whisper falso, Teams, consola, chat, MCP, cierre e ícono): `.venv\Scripts\python -m unittest discover tests`. Las de la API del backend (`tests/test_backend.py`) se omiten si `fastapi` no está en el `.venv`; para correrlas: `pip install --no-cache-dir --target tmp\deps fastapi httpx python-multipart` y `PYTHONPATH=tmp\deps`.
 
 ## Problemas ya resueltos (no reintroducir)
 - **PortAudio no es thread-safe al iniciar:** una sola instancia `_pa()` y `_PA_LOCK` para enumerar/abrir/cerrar. Sin eso los dispositivos se cruzaban (el mic abría la salida NVIDIA) y había `access violation`.
