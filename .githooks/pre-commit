@@ -32,4 +32,12 @@ if [[ -n "$BRANCH" ]] && ! echo "$BRANCH" | grep -qE "$BRANCH_REGEX"; then
     exit 1
 fi
 
+# Política de cobertura: el 80 % de las líneas de Python que cambia el commit debe estar probado
+# (scripts/cobertura.py; detalle en docs/pruebas.md). Corre las pruebas solo si el commit toca código.
+PY=".venv/Scripts/python"
+[[ -x "$PY" ]] || PY="python"
+if ! "$PY" scripts/cobertura.py; then
+    exit 1
+fi
+
 exit 0
