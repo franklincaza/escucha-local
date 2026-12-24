@@ -51,14 +51,19 @@ $env:PYTHONPATH="tmp\deps"; $env:COVERAGE_FILE="tmp\.coverage"
 
 Una prueba que nunca falla no protege nada. Rompe el código a propósito y mira que falle la prueba correspondiente. Por ejemplo, quita el `1` de la lista de canales en `_Entrada.abrir` y debe fallar `test_webcam_solo_mono_abre_probando_canales`. Después revierte con `git checkout <archivo>`.
 
-## Política de cobertura (hook `pre-commit`)
+## Política de calidad (hook `pre-commit`)
 
-**Regla:** en cada commit, al menos el **80 %** de las líneas de Python nuevas o modificadas en `agente/`, `nucleo/` y `backend/` debe estar cubierto por las pruebas.
+**Regla:** en cada commit las pruebas deben pasar y la cobertura **total** de `agente/`, `nucleo/` y `backend/` debe ser de al menos **95 %**.
 
-- **Por qué por líneas cambiadas y no el 80 % del total:** el código antiguo está en 61 % y no se puede probar sin hardware. Exigir 80 % global bloquearía todos los commits. Con esta regla, el código nuevo nace probado y la cobertura total sube sola.
-- **Qué hace el hook:** si el commit toca código de esas carpetas, corre toda la suite y mide solo las líneas del commit. Si las pruebas fallan o la cobertura queda por debajo del 80 %, el commit se rechaza y lista las líneas sin probar. Si el commit no toca esas carpetas (docs, frontend, `tests/`), no corre nada.
-- **Cómo se activa:** va en `.githooks/pre-commit`, que ya activa `scripts\setup-hooks.ps1` (una vez por clon).
-- **Cómo ver el resultado antes de commitear:** `git add` de tus archivos y luego `.venv\Scripts\python scripts\cobertura.py`.
-- **Qué hacer si se rechaza:** agrega pruebas en `tests/` para las líneas que lista. No uses `--no-verify`: está prohibido por el flujo Git Flow del proyecto.
-- **Líneas que no cuentan:** comentarios, líneas en blanco y cualquier línea que Python no ejecuta como instrucción.
-- **Límites:** solo se mide lo que corren las pruebas. El código que depende de hardware (`GrabadorPantalla`, `VigilanteDispositivos`) se verifica a mano con `probar_audio.bat`.
+| El commit toca... | Qué exige el hook |
+|---|---|
+| código de `agente/`, `nucleo/` o `backend/` | pruebas OK **y** cobertura total >= 95 % |
+| solo `tests/` o `scripts/*.py` | pruebas OK (así se puede subir la cobertura commit a commit) |
+| nada de Python (docs, frontend, `.bat`) | no corre nada |
+
+- **Estado al 2026-12-24: 61 %.** Mientras no se llegue al 95 %, no se puede hacer commit de cambios en código de la app. El camino es subir la cobertura con commits que solo toquen `tests/`, que sí están permitidos.
+- **Cómo ver el resultado antes de commitear:** `git add` de tus archivos y luego `.venv\Scripts\python scripts\cobertura.py`. Si falla, lista los archivos peor cubiertos. El informe completo es `scripts\cobertura.py --total`.
+- **Cómo se activa:** va en `.githooks/pre-commit`, que activa `scripts\setup-hooks.ps1` (una vez por clon).
+- **Qué hacer si se rechaza:** agrega pruebas en `tests/`. Nunca saltes los hooks: el flujo Git Flow del proyecto lo prohíbe.
+- **Límites:** solo se mide lo que corren las pruebas. El código que depende de hardware (`GrabadorPantalla`, `VigilanteDispositivos`) hay que simularlo con fakes, como ya se hizo con PyAudioWPatch, o el 95 % no se alcanzará.
+- **Tiempo:** el hook corre toda la suite (unos 30 s).
