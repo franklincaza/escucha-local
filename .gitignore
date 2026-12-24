@@ -18,3 +18,5 @@ exportados/
 *.escucha
 # Claude Code (ajustes personales)
 .claude/settings.local.json
+
+.coverage
