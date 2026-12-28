@@ -135,6 +135,17 @@ class ApiAgente(unittest.TestCase):
             self.assertIn("Secure", r.headers["Set-Cookie"])
             self.pedir("POST", f"/detener?token={tok}", 401, headers={"X-Forwarded-For": "1.1.1.1"})
 
+    def test_boveda_por_tailscale_con_token(self):
+        tok = "t" * 20
+        host = "pc.tail1234.ts.net"
+        h = {"X-Forwarded-For": "100.1.1.1", "Authorization": f"Bearer {tok}", "Host": host}
+        with mock.patch.dict(os.environ, {"ESCUCHA_TOKEN": tok}):
+            self.assertIn("abierta", self.j("GET", "/api/boveda/bloqueo", headers=h))
+            self.j("GET", "/api/boveda/bloqueo", 200, headers={**h, "Origin": f"https://{host}"})
+            self.j("GET", "/api/boveda/bloqueo", 403, headers={**h, "Origin": "https://mala.test"})
+        with mock.patch.dict(os.environ, {"ESCUCHA_TOKEN": ""}):
+            self.j("GET", "/api/boveda/bloqueo", 403, headers={"Host": host})
+
     def test_local_directo_no_pide_token(self):
         with mock.patch.dict(os.environ, {"ESCUCHA_TOKEN": "t" * 20}):
             self.assertTrue(self.j("GET", "/api/salud")["ok"])
