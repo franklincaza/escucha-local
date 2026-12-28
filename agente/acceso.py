@@ -50,5 +50,8 @@ def evaluar(headers, metodo: str, ruta_completa: str) -> str:
     return NO_AUTORIZADO
 
 
-def cabecera_cookie() -> str:
-    return f"{COOKIE}={token_configurado()}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Strict"
+def cabecera_cookie(headers=None) -> str:
+    """`Secure` solo si la petición llegó por HTTPS; si no, el navegador descarta la cookie."""
+    https = (headers.get("X-Forwarded-Proto", "") if headers else "").lower() == "https"
+    return (f"{COOKIE}={token_configurado()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
+            + ("; Secure" if https else ""))

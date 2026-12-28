@@ -469,7 +469,7 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             if r == acceso.ENTRAR:
                 destino = urllib.parse.urlsplit(self.path).path or "/"
                 self.send_response(303)
-                self.send_header("Set-Cookie", acceso.cabecera_cookie())
+                self.send_header("Set-Cookie", acceso.cabecera_cookie(self.headers))
                 self.send_header("Location", destino)
                 self.send_header("Content-Length", "0")
                 self.end_headers()

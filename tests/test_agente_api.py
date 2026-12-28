@@ -128,6 +128,11 @@ class ApiAgente(unittest.TestCase):
             self.assertEqual("/sesiones", r.headers["Location"])
             self.assertIn("HttpOnly", r.headers["Set-Cookie"])
             self.assertIn(f"escucha_token={tok}", r.headers["Set-Cookie"])
+            self.assertNotIn("Secure", r.headers["Set-Cookie"])
+            self.http.cookies.clear()
+            r = self.pedir("GET", f"/?token={tok}", 303, allow_redirects=False,
+                           headers={"X-Forwarded-For": "1.1.1.1", "X-Forwarded-Proto": "https"})
+            self.assertIn("Secure", r.headers["Set-Cookie"])
             self.pedir("POST", f"/detener?token={tok}", 401, headers={"X-Forwarded-For": "1.1.1.1"})
 
     def test_local_directo_no_pide_token(self):
