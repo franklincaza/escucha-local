@@ -38,20 +38,20 @@ def evaluar(headers, metodo: str, ruta_completa: str) -> str:
     token = token_configurado()
     if not token:
         return DENEGADO_SIN_TOKEN
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(ruta_completa).query).get("token", [""])[0]
+    if metodo == "GET" and q and _iguales(q, token):  # renueva la cookie aunque ya hubiera una
+        return ENTRAR
     auth = headers.get("Authorization", "")
     if auth.startswith("Bearer ") and _iguales(auth[7:].strip(), token):
         return PERMITIDO
     galleta = SimpleCookie(headers.get("Cookie", "")).get(COOKIE)
     if galleta and _iguales(galleta.value, token):
         return PERMITIDO
-    q = urllib.parse.parse_qs(urllib.parse.urlsplit(ruta_completa).query).get("token", [""])[0]
-    if metodo == "GET" and q and _iguales(q, token):
-        return ENTRAR
     return NO_AUTORIZADO
 
 
 def cabecera_cookie(headers=None) -> str:
     """`Secure` solo si la petición llegó por HTTPS; si no, el navegador descarta la cookie."""
     https = (headers.get("X-Forwarded-Proto", "") if headers else "").lower() == "https"
-    return (f"{COOKIE}={token_configurado()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
+    return (f"{COOKIE}={token_configurado()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"
             + ("; Secure" if https else ""))

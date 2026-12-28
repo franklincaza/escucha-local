@@ -6,7 +6,7 @@ Solo entre tus dispositivos; nada se publica en internet.
 2. En `.env` (raíz) define un token largo: `ESCUCHA_TOKEN=<16+ caracteres aleatorios>`.
 3. Con el agente abierto, en el PC: `tailscale serve --bg 8765` (da una URL `https://<pc>.<tailnet>.ts.net`).
 4. En el teléfono abre `https://<pc>.<tailnet>.ts.net/?token=<tu token>` una vez: se guarda una cookie
-   (HttpOnly, Secure) y ya puedes "Instalar app" / "Añadir a pantalla de inicio".
+   (HttpOnly, SameSite=Lax; Secure si es HTTPS) y ya puedes "Instalar app" / "Añadir a pantalla de inicio".
 
 Cómo se protege: el agente reconoce las peticiones que llegan por el proxy (cabeceras `X-Forwarded-For`
 / `Tailscale-User-Login`) y les exige el token; sin `ESCUCHA_TOKEN` válido las rechaza (403). El uso

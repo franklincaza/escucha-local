@@ -129,6 +129,9 @@ class ApiAgente(unittest.TestCase):
             self.assertIn("HttpOnly", r.headers["Set-Cookie"])
             self.assertIn(f"escucha_token={tok}", r.headers["Set-Cookie"])
             self.assertNotIn("Secure", r.headers["Set-Cookie"])
+            self.assertIn("SameSite=Lax", r.headers["Set-Cookie"])
+            # con cookie ya válida, ?token= la renueva igual
+            self.pedir("GET", f"/?token={tok}", 303, allow_redirects=False, headers={"X-Forwarded-For": "1.1.1.1"})
             self.http.cookies.clear()
             r = self.pedir("GET", f"/?token={tok}", 303, allow_redirects=False,
                            headers={"X-Forwarded-For": "1.1.1.1", "X-Forwarded-Proto": "https"})
