@@ -8,6 +8,7 @@ import sys
 import threading
 import urllib.parse
 
+import acceso
 from nucleo import boveda
 from nucleo.config import RAIZ
 
@@ -131,7 +132,13 @@ class Boveda:
         origen = h.headers.get("Origin")
         host = (h.headers.get("Host") or "").split(":")[0]
         # otras webs abiertas en el navegador no deben poder tocar el historial
-        if host not in ("127.0.0.1", "localhost") or (origen and origen not in [*origenes, *propios]):
+        if acceso.es_remota(h.headers) and acceso.token_configurado():
+            # Llegó por Tailscale y ya pasó la verificación del token: el Host es el nombre .ts.net.
+            # Solo se acepta un Origin que sea esa misma web.
+            completo = h.headers.get("Host") or ""
+            if origen and origen not in (f"https://{completo}", f"http://{completo}"):
+                return h._json(403, {"error": "origen no permitido"})
+        elif host not in ("127.0.0.1", "localhost") or (origen and origen not in [*origenes, *propios]):
             return h._json(403, {"error": "origen no permitido"})
         accion = path[len("/api/boveda"):].strip("/")
         try:

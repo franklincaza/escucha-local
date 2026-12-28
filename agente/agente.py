@@ -90,6 +90,7 @@ if os.path.isfile(_env_path):
 import captura  # noqa: E402
 import comandos  # noqa: E402
 import consola  # noqa: E402
+import acceso  # noqa: E402
 import ia_ajustes  # noqa: E402
 import instalador  # noqa: E402
 from api_boveda import Boveda  # noqa: E402
@@ -460,6 +461,25 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             self._json(423, {"error": "Bloqueado: abre tu base de datos.", "detail": "Bloqueado"})
             return True
 
+        def _acceso(self, metodo: str) -> bool:
+            """Peticiones por proxy (Tailscale) exigen token. True = ya respondí, no sigas."""
+            r = acceso.evaluar(self.headers, metodo, self.path)
+            if r == acceso.PERMITIDO:
+                return False
+            if r == acceso.ENTRAR:
+                destino = urllib.parse.urlsplit(self.path).path or "/"
+                self.send_response(303)
+                self.send_header("Set-Cookie", acceso.cabecera_cookie(self.headers))
+                self.send_header("Location", destino)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return True
+            if r == acceso.DENEGADO_SIN_TOKEN:
+                self._json(403, {"error": "Acceso remoto desactivado: define ESCUCHA_TOKEN en .env (16+ caracteres)."})
+            else:
+                self._json(401, {"error": "Falta el token de acceso.", "detail": "Falta el token"})
+            return True
+
         def _cors(self):
             origen = self.headers.get("Origin", "")
             if origen in origenes or "*" in origenes:
@@ -535,6 +555,8 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             self.end_headers()
 
         def do_GET(self):  # noqa: N802
+            if self._acceso("GET"):
+                return
             path = urllib.parse.unquote(self.path.split("?")[0]).rstrip("/")
             if path.startswith("/api/boveda"):
                 return bov.atender(self, "GET", path, origenes)
@@ -614,6 +636,8 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
                 return self._json(ex.codigo, {"error": str(ex), "detail": str(ex)})
 
         def do_PATCH(self):  # noqa: N802
+            if self._acceso("PATCH"):
+                return
             path = urllib.parse.unquote(self.path).rstrip("/")
             if self._bloqueado(path):
                 return
@@ -636,6 +660,8 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             self._json(404, {"error": "no existe"})
 
         def do_DELETE(self):  # noqa: N802
+            if self._acceso("DELETE"):
+                return
             path = urllib.parse.unquote(self.path.split("?")[0]).rstrip("/")
             query = self.path.split("?")[1] if "?" in self.path else ""
             if self._bloqueado(path):
@@ -687,6 +713,8 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             return self._json(200, ia.probar(borrador))
 
         def do_POST(self):  # noqa: N802
+            if self._acceso("POST"):
+                return
             path = urllib.parse.unquote(self.path).rstrip("/")
 
             if path.startswith("/api/boveda"):

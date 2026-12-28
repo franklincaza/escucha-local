@@ -101,6 +101,62 @@ class ApiAgente(unittest.TestCase):
         r = self.pedir("OPTIONS", "/api/sesiones", 204, headers={"Origin": "http://mala.test"})
         self.assertNotIn("Access-Control-Allow-Origin", r.headers)
 
+
+    # ------------------------------------------------------------ acceso remoto (Tailscale)
+    def test_remoto_sin_token_configurado_se_deniega(self):
+        with mock.patch.dict(os.environ, {"ESCUCHA_TOKEN": ""}):
+            self.j("GET", "/api/salud", 403, headers={"X-Forwarded-For": "100.1.1.1"})
+            self.j("GET", "/api/salud", 403, headers={"Tailscale-User-Login": "yo@x"})
+
+    def test_remoto_exige_token(self):
+        tok = "t" * 20
+        remoto = {"X-Forwarded-For": "100.1.1.1"}
+        with mock.patch.dict(os.environ, {"ESCUCHA_TOKEN": tok}):
+            self.j("GET", "/api/salud", 401, headers=remoto)
+            self.j("POST", "/detener", 401, headers=remoto, json={})
+            self.j("DELETE", f"/api/sesiones/{SID}", 401, headers=remoto)
+            self.j("PATCH", f"/api/sesiones/{SID}", 401, headers=remoto, json={})
+            self.j("GET", "/api/salud", 401, headers={**remoto, "Authorization": "Bearer mal"})
+            self.assertTrue(self.j("GET", "/api/salud", headers={**remoto, "Authorization": f"Bearer {tok}"})["ok"])
+            self.assertTrue(self.j("GET", "/api/salud", headers={**remoto, "Cookie": f"escucha_token={tok}"})["ok"])
+
+    def test_remoto_entra_con_token_en_url_y_recibe_cookie(self):
+        tok = "t" * 20
+        with mock.patch.dict(os.environ, {"ESCUCHA_TOKEN": tok}):
+            r = self.pedir("GET", f"/sesiones?token={tok}", 303, headers={"X-Forwarded-For": "1.1.1.1"},
+                           allow_redirects=False)
+            self.assertEqual("/sesiones", r.headers["Location"])
+            self.assertIn("HttpOnly", r.headers["Set-Cookie"])
+            self.assertIn(f"escucha_token={tok}", r.headers["Set-Cookie"])
+            self.assertNotIn("Secure", r.headers["Set-Cookie"])
+            self.assertIn("SameSite=Lax", r.headers["Set-Cookie"])
+            # con cookie ya válida, ?token= la renueva igual
+            self.pedir("GET", f"/?token={tok}", 303, allow_redirects=False, headers={"X-Forwarded-For": "1.1.1.1"})
+            self.http.cookies.clear()
+            r = self.pedir("GET", f"/?token={tok}", 303, allow_redirects=False,
+                           headers={"X-Forwarded-For": "1.1.1.1", "X-Forwarded-Proto": "https"})
+            self.assertIn("Secure", r.headers["Set-Cookie"])
+            self.pedir("POST", f"/detener?token={tok}", 401, headers={"X-Forwarded-For": "1.1.1.1"})
+
+    def test_boveda_por_tailscale_con_token(self):
+        tok = "t" * 20
+        host = "pc.tail1234.ts.net"
+        h = {"X-Forwarded-For": "100.1.1.1", "Authorization": f"Bearer {tok}", "Host": host}
+        with mock.patch.dict(os.environ, {"ESCUCHA_TOKEN": tok}):
+            self.assertIn("abierta", self.j("GET", "/api/boveda/bloqueo", headers=h))
+            self.j("GET", "/api/boveda/bloqueo", 200, headers={**h, "Origin": f"https://{host}"})
+            self.j("GET", "/api/boveda/bloqueo", 403, headers={**h, "Origin": "https://mala.test"})
+        with mock.patch.dict(os.environ, {"ESCUCHA_TOKEN": ""}):
+            self.j("GET", "/api/boveda/bloqueo", 403, headers={"Host": host})
+
+    def test_local_directo_no_pide_token(self):
+        with mock.patch.dict(os.environ, {"ESCUCHA_TOKEN": "t" * 20}):
+            self.assertTrue(self.j("GET", "/api/salud")["ok"])
+
+    def test_token_corto_se_ignora(self):
+        with mock.patch.dict(os.environ, {"ESCUCHA_TOKEN": "corto"}):
+            self.j("GET", "/api/salud", 403, headers={"X-Forwarded-For": "1.1.1.1"})
+
     # ------------------------------------------------------------ sesiones
     def test_lista_y_detalle(self):
         self.abrir_base()
