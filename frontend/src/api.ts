@@ -203,7 +203,12 @@ export const api = {
 
 // ---------------- agente (Windows) ----------------
 const PUERTO_AGENTE = Number(localStorage.getItem("puertoAgente") || 8765);
-const AGENTE = `http://127.0.0.1:${PUERTO_AGENTE}`;
+// Si la página la sirve el propio agente (puerto del agente o HTTPS por Tailscale), se usa el mismo
+// origen: en el teléfono "127.0.0.1" sería el teléfono. En desarrollo/Docker se apunta al agente local.
+const AGENTE =
+  location.protocol === "https:" || location.port === String(PUERTO_AGENTE)
+    ? ""
+    : `http://127.0.0.1:${PUERTO_AGENTE}`;
 
 export const agente = {
   estado: () => fetch(`${AGENTE}/estado`).then(json<EstadoAgente>),
