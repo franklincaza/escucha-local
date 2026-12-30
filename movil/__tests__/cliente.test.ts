@@ -36,7 +36,8 @@ describe("cliente", () => {
     const f = jest.fn().mockRejectedValue(new TypeError("Network request failed"));
     const p = crearCliente(con, f as unknown as typeof fetch).salud();
     await expect(p).rejects.toBeInstanceOf(ErrorAgente);
-    await expect(p).rejects.toMatchObject({ tipo: "red", message: expect.stringContaining("Tailscale") });
+    await expect(p).rejects.toMatchObject({ tipo: "red", message: expect.stringContaining("Network request failed") });
+    await expect(p).rejects.toMatchObject({ message: expect.stringContaining("Tailscale") });
   });
 
   it("el error sin cuerpo JSON sigue siendo claro", async () => {

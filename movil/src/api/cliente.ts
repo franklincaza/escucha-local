@@ -49,8 +49,10 @@ export function crearCliente(con: Conexion, f: typeof fetch = fetch) {
         },
         cache: "no-store",
       });
-    } catch {
-      throw new ErrorAgente("red", "No se pudo conectar con el PC. ¿Tailscale está activo en los dos equipos?");
+    } catch (x) {
+      // se muestra también el error técnico: sin él no se distingue Tailscale caído de un fallo del propio teléfono
+      const detalle = x instanceof Error ? x.message : String(x);
+      throw new ErrorAgente("red", `No se pudo conectar con el PC (${detalle}). ¿Tailscale está activo en los dos equipos?`);
     }
     if (!r.ok) throw errorDeEstado(r.status, await r.json().catch(() => null));
     return r.json() as Promise<T>;
