@@ -41,7 +41,7 @@ export default function Detalle() {
       <View style={{ flexDirection: "row", gap: 8 }}>
         {(["notas", "transcripcion", "chat"] as Vista[]).map((v) => (
           <TouchableOpacity key={v} onPress={() => setVista(v)} style={{ flex: 1 }}>
-            <Texto style={{ textAlign: "center", color: vista === v ? color.acento : color.suave, fontWeight: "600" }}>{v}</Texto>
+            <Texto style={{ textAlign: "center", color: vista === v ? color.acento : color.suave, fontWeight: "600" }}>{v === "transcripcion" ? "transcripción" : v}</Texto>
           </TouchableOpacity>
         ))}
       </View>
@@ -56,7 +56,7 @@ export default function Detalle() {
           ))}
         {vista === "chat" &&
           chat?.mensajes.map((m, i) => (
-            <View key={i} style={[e.tarjeta, m.rol === "user" && { backgroundColor: "#0c4a6e" }]}>
+            <View key={i} style={[e.tarjeta, m.rol === "user" && { backgroundColor: color.mio }]}>
               <Texto>{m.texto}</Texto>
             </View>
           ))}
