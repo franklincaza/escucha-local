@@ -44,6 +44,7 @@ Ollama (host :11434) ← backend vía host.docker.internal
 | `nucleo/ia.py` | prompts `reunion`/`clase`, proveedores `ninguno` / `openai_compatible` / `anthropic`, resumen por bloques; `listar_modelos` y `probar` para la pantalla Configuración |
 | `agente/ia_ajustes.py` | la llave de la IA se pega en la web y se escribe en `.env` (nunca se devuelve a la web); endpoints `/api/ia/llave\|modelos\|probar` |
 | `backend/api.py` | FastAPI: sesiones, detalle, archivos, procesar, renombrar, editar, borrar, importar |
+| `movil/` | app Expo (React Native, SDK 58, expo-router) que usa la API del agente por Tailscale con token: `src/api/` (cliente, subida, tipos), `src/app/` (pantallas), `src/envio.ts`, `src/grabacion.ts`. Pruebas: `cd movil; npm test`. Iconos: `scripts/generar_iconos_movil.py` |
 | `frontend/src/` | `App.tsx`, `componentes/Grabadora.tsx` (habla con el agente), `ListaSesiones.tsx`, `DetalleSesion.tsx` |
 | `claude-config/` | fuente versionada de `.claude/` (permisos y comandos). `configurar_claude_code.bat` la copia; si cambias `.claude/`, actualiza también esta carpeta |
 | `*.bat` (raíz) | lanzadores para el usuario (instalar, iniciar_agente, probar_audio, procesar_ultima, levantar_docker) |
