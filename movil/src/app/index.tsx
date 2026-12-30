@@ -49,7 +49,11 @@ export default function Lista() {
           </TouchableOpacity>
         )}
       />
-      <Boton texto="Importar audio o video" onPress={() => router.push("/importar")} />
+      <Boton texto="● Grabar (llamada, reunión o clase)" onPress={() => router.push("/grabadora")} />
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <View style={{ flex: 1 }}><Boton secundario texto="Importar audio" onPress={() => router.push("/importar")} /></View>
+        <View style={{ flex: 1 }}><Boton secundario texto="Chat" onPress={() => router.push("/chat")} /></View>
+      </View>
       <Boton secundario texto="Conexión" onPress={() => router.push("/conexion")} />
     </View>
   );
