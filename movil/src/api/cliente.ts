@@ -2,7 +2,7 @@
 // Los errores se traducen a ErrorAgente con un motivo claro para mostrar al usuario.
 import type { Chat, EstadoBoveda, ResumenChat, Sesion, SesionDetalle } from "./tipos";
 
-export type TipoError = "red" | "token" | "acceso" | "bloqueada" | "no_encontrada" | "servidor";
+export type TipoError = "red" | "token" | "acceso" | "bloqueada" | "no_encontrada" | "archivo" | "servidor";
 
 export class ErrorAgente extends Error {
   constructor(public tipo: TipoError, mensaje: string, public estado = 0) {
@@ -26,10 +26,13 @@ const MENSAJES: Record<number, [TipoError, string]> = {
   401: ["token", "El token no es válido o falta. Revísalo en Conexión."],
   403: ["acceso", "El PC rechazó el acceso remoto (¿ESCUCHA_TOKEN definido en .env?)."],
   404: ["no_encontrada", "No se encontró lo pedido en el PC."],
+  413: ["archivo", "El archivo es demasiado grande para el PC (máximo 2 GB)."],
   423: ["bloqueada", "La base de datos está bloqueada. Desbloquéala con tu contraseña."],
 };
 
 export function errorDeEstado(estado: number, cuerpo: { error?: string; detail?: string } | null): ErrorAgente {
+  // 400 al importar: el agente explica el motivo (ffmpeg no encontrado, formato no válido...)
+  if (estado === 400) return new ErrorAgente("archivo", cuerpo?.error || cuerpo?.detail || "El PC no pudo procesar la solicitud.", 400);
   const [tipo, base] = MENSAJES[estado] ?? ["servidor" as TipoError, `El PC respondió con error ${estado}.`];
   const extra = estado === 403 || estado === 401 ? "" : cuerpo?.error || cuerpo?.detail;
   return new ErrorAgente(tipo, extra && estado >= 500 ? `${base} ${extra}` : base, estado);
