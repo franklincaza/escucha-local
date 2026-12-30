@@ -7,7 +7,8 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import type { Archivo, Modo } from "@/api/subida";
 import { BarraProgreso, TarjetaSesion } from "@/componentes/TarjetaSesion";
 import { useEnvio } from "@/envio";
-import { PRESET_VOZ, nombreGrabacion } from "@/grabacion";
+import Constants, { ExecutionEnvironment } from "expo-constants";
+import { PRESET_VOZ, nombreGrabacion, prepararGrabador } from "@/grabacion";
 import { Boton, Falla, Texto, color, e, reloj } from "@/ui";
 
 export default function Grabadora() {
@@ -17,6 +18,7 @@ export default function Grabadora() {
   const [modo, setModo] = useState<Modo>("reunion");
   const [archivo, setArchivo] = useState<Archivo | null>(null); // grabación terminada, aún no enviada
   const [aviso, setAviso] = useState<string | null>(null);
+  const [nota, setNota] = useState<string | null>(null); // informativa (no es un error)
 
   useEffect(() => () => void deactivateKeepAwake("grabadora"), []);
 
@@ -25,8 +27,10 @@ export default function Grabadora() {
     const permiso = await requestRecordingPermissionsAsync();
     if (!permiso.granted) return setAviso("Sin permiso del micrófono no se puede grabar. Actívalo en los ajustes del teléfono.");
     try {
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, allowsBackgroundRecording: true });
-      await grabador.prepareToRecordAsync();
+      // en Expo Go no existe el servicio de segundo plano (necesita el plugin de un build propio)
+      const enExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+      const segundoPlano = await prepararGrabador(grabador, setAudioModeAsync, !enExpoGo);
+      setNota(segundoPlano ? null : "Esta versión graba solo con la app abierta y la pantalla encendida (el segundo plano requiere el build propio de la app).");
       grabador.record();
       activateKeepAwakeAsync("grabadora"); // la pantalla no se apaga mientras graba
       setArchivo(null);
@@ -73,6 +77,7 @@ export default function Grabadora() {
       {grabando ? <Boton texto="Detener y enviar" onPress={confirmarDetener} /> : !envio.subiendo && !envio.sesion && <Boton texto={archivo ? "Grabar de nuevo" : "Iniciar grabación"} onPress={iniciar} />}
 
       {aviso && <Texto style={{ color: color.error }}>{aviso}</Texto>}
+      {nota && grabando && <Texto style={{ color: color.suave, fontSize: 13 }}>{nota}</Texto>}
       {envio.subiendo && (
         <>
           <Texto>Enviando al PC… {Math.round(envio.progreso * 100)} %</Texto>
