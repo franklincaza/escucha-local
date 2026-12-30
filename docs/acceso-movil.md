@@ -12,3 +12,7 @@ Cómo se protege: el agente reconoce las peticiones que llegan por el proxy (cab
 / `Tailscale-User-Login`) y les exige el token; sin `ESCUCHA_TOKEN` válido las rechaza (403). El uso
 directo en el PC (`127.0.0.1:8765`) no cambia. La base cifrada sigue pidiendo su contraseña (423).
 El service worker no guarda nada en caché. El cierre (`/api/salir`) solo funciona desde el propio PC.
+
+## App móvil (Expo)
+
+Con este acceso configurado también funciona la app nativa de [`movil/`](../movil/): en *Conexión* se escribe la URL `https://<pc>.<tailnet>.ts.net` y el token. Ver la sección *App móvil* del [README](../README.md#app-móvil-android--ios-con-expo).

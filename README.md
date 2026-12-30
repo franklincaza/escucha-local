@@ -88,6 +88,55 @@ El tema de la web (automático, claro u oscuro) se cambia con el botón de la ca
 
 ---
 
+## App móvil (Android / iOS con Expo)
+
+Cliente del teléfono para tu **agente del PC**: ves tus sesiones, lees notas y transcripciones, preguntas a la IA y mandas audios al PC. Es una app [Expo](https://expo.dev) (React Native + TypeScript, SDK 58, `expo-router`) que vive en [`movil/`](movil/). **El procesamiento sigue ocurriendo en tu PC**: el teléfono solo se conecta por [Tailscale](https://tailscale.com) con un token, nada pasa por servidores de terceros.
+
+> Las capturas de esta sección usan **datos de demostración inventados** (no son grabaciones reales).
+
+| Conexión | Sesiones | Notas |
+|:--:|:--:|:--:|
+| <img src="docs/screenshots/movil-1-conexion.png" width="220"> | <img src="docs/screenshots/movil-2-sesiones.png" width="220"> | <img src="docs/screenshots/movil-3-notas.png" width="220"> |
+| URL del PC (Tailscale) y token | Lista de sesiones y accesos rápidos | Notas en Markdown: tareas, decisiones, tablas |
+
+| Transcripción | Chat con historial | Grabadora | Importar audio |
+|:--:|:--:|:--:|:--:|
+| <img src="docs/screenshots/movil-4-transcripcion.png" width="170"> | <img src="docs/screenshots/movil-5-chat-historial.png" width="170"> | <img src="docs/screenshots/movil-6-grabadora.png" width="170"> | <img src="docs/screenshots/movil-7-importar.png" width="170"> |
+| Diálogo por persona con la hora | Conversaciones anteriores y respuestas con formato | Llamadas, reuniones de Teams/Meet y clases | Audio o video del teléfono al PC |
+
+### Qué incluye
+- **Conexión segura** (`#35`, `#36`): URL `https://<pc>.<tailnet>.ts.net` + token (`ESCUCHA_TOKEN`), guardados con `expo-secure-store`. Si la base cifrada está bloqueada, se desbloquea desde la app; la contraseña **no se guarda** en el teléfono. Sin caché persistente de tus datos.
+- **Errores claros**: sin red/Tailscale, token inválido (401), acceso remoto desactivado (403), base bloqueada (423), archivo demasiado grande o no válido; con el error técnico a la vista para depurar.
+- **Sesiones** (`#36`): lista, detalle con **Notas** (Markdown con encabezados, listas, tablas y tareas ☐/☑), **Transcripción** agrupada por persona y **Chat** por sesión.
+- **Historial de chat**: se ven las conversaciones anteriores (de la sesión o generales), se abre cualquiera o se crea una nueva. Pantalla de **Chat general** sobre todas las sesiones.
+- **Importar audio o video** (`#37`): elige un archivo del teléfono (grabadora, WhatsApp, llamada grabada), modo Reunión o Clase, barra de progreso, reintentos ante cortes de red y seguimiento del estado hasta "Listo". El agente limita el tamaño a 2 GB.
+- **Grabadora**: graba la voz en el teléfono (mono, 16 kHz, ~21 MB por hora) y al detener la envía al PC para transcribirla y sacar notas. Pensada para **llamadas en altavoz, reuniones de Teams/Meet/Zoom y clases**.
+- **Marca**: logo, iconos (normal, adaptable y monocromo de Android), splash y paleta de la web. Se generan con `scripts/generar_iconos_movil.py`.
+
+### Cómo probarla
+1. En el PC: agente abierto (`iniciar_agente.bat`), `ESCUCHA_TOKEN` en `.env` y `tailscale serve --bg 8765` (ver [docs/acceso-movil.md](docs/acceso-movil.md)).
+2. En el teléfono: instala **Tailscale** (misma cuenta que el PC) y **Expo Go** (versión compatible con SDK 58).
+3. En el PC: `cd movil`, `npm install` y `npx expo start`. Escanea el QR con Expo Go.
+4. En la app abre **Conexión**, escribe la URL de Tailscale del PC y el token, y toca *Probar y guardar*.
+
+```powershell
+cd movil
+npm install            # con npm_config_cache en D: para no llenar C:
+npx expo start         # QR para Expo Go
+npm test               # Jest (cliente, subida, almacén, formato, grabadora)
+npm run typecheck      # tsc
+```
+
+### Limitaciones actuales
+- **Audio de llamadas:** Android e iOS no permiten capturar el audio interno de una llamada. Pon la llamada o la reunión en **altavoz** y acerca el micrófono; avisa a los participantes que se graba.
+- **Expo Go graba solo con la app abierta y la pantalla encendida.** Grabar con la app cerrada o con la pantalla apagada requiere un build propio (`#47`) y es la tarea `#57`.
+- Los tipos de `movil/src/api/tipos.ts` son una copia de `frontend/src/api.ts`: mantenerlos en sincronía.
+
+### Pendientes de la app móvil (en el GitHub Project)
+Móvil: `#50` endpoint de trozos para recibir audio, `#38` grabar con segundo plano y Rescatar, `#47` empaquetar el APK, `#56` recibir audios desde "Compartir", `#57` **grabar con la app cerrada o la pantalla apagada** (la última de la cadena). Futuro: `#51` modelo de monetización, `#52` servicio opcional en la nube, `#53` publicación en Google Play.
+
+---
+
 ## Requisitos
 
 | Componente | Versión mínima | Obligatorio |
@@ -179,6 +228,8 @@ Windows (host)                                Docker / WSL2 (opcional)
 
 **¿Por qué el agente no va en Docker?**
 Docker en Linux no puede acceder a los dispositivos de audio WASAPI ni a la pantalla de Windows. La captura siempre corre en Windows.
+
+**El teléfono** no captura audio del PC: la app móvil ([`movil/`](movil/), Expo) se conecta al agente de Windows por Tailscale con un token y consulta sesiones, chat y notas, o le manda audios para procesar. Ver [App móvil](#app-móvil-android--ios-con-expo).
 
 ---
 
