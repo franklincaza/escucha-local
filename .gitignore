@@ -20,3 +20,8 @@ exportados/
 .claude/settings.local.json
 
 .coverage
+# app móvil (Expo)
+movil/node_modules/
+movil/.expo/
+movil/dist/
+movil/expo-env.d.ts
