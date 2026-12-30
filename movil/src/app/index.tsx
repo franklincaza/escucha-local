@@ -49,6 +49,7 @@ export default function Lista() {
           </TouchableOpacity>
         )}
       />
+      <Boton texto="Importar audio o video" onPress={() => router.push("/importar")} />
       <Boton secundario texto="Conexión" onPress={() => router.push("/conexion")} />
     </View>
   );

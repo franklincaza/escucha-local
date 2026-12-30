@@ -106,6 +106,7 @@ ARCHIVOS_PUBLICOS = {
     "teams.vtt", "teams.docx",
 }
 NOMBRE_OK = re.compile(r"^[\w\-. ]+$")
+MAXIMO_IMPORTAR = 2 << 30  # 2 GB: tope de un audio/video importado (también desde el teléfono)
 
 _cola_proc: queue.Queue = queue.Queue()
 _en_cola: set[str] = set()
@@ -833,6 +834,9 @@ def servir_api(e: Escucha, cfg: dict, puerto: int, origenes: list[str]):
             ct = self.headers.get("Content-Type", "")
             if "multipart/form-data" not in ct:
                 return self._json(400, {"error": "se requiere multipart/form-data"})
+            if int(self.headers.get("Content-Length") or 0) > MAXIMO_IMPORTAR:
+                self.close_connection = True  # no se lee el cuerpo
+                return self._json(413, {"error": f"El archivo supera el máximo de {MAXIMO_IMPORTAR >> 30} GB."})
             with tempfile.TemporaryDirectory() as tmp:
                 subido = os.path.join(tmp, "subido")
                 try:

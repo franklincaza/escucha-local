@@ -307,6 +307,12 @@ class ApiAgente(unittest.TestCase):
         self.j("POST", "/api/importar", 400, json={})
         self.j("POST", "/api/importar", 400, data={"modo": "clase"}, files={"otro": ("a.txt", b"x")})
 
+    def test_importar_rechaza_archivos_demasiado_grandes(self):
+        self.abrir_base()
+        with mock.patch.object(agente, "MAXIMO_IMPORTAR", 10):
+            self.assertIn("máximo", self.subir("grande.mp3", b"x" * 100, 413)["error"])
+        self.assertEqual([], self.encoladas)
+
     def _ffmpeg_falso(self, codigo=0):
         def correr(args, **kw):
             if codigo == 0:
